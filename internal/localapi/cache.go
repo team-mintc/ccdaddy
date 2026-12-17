@@ -45,7 +45,9 @@ var errViewStuck = errors.New("the view computation did not finish in time")
 //   - a computed view is served again until the daemon publishes a new status
 //     document (Published bumps the generation) or viewFresh passes;
 //   - a failure is shared with the requests that waited on it, and never
-//     cached: the next request after it tries again.
+//     cached: the next request after it tries again. A view marked
+//     Incomplete -- one whose computation finished past a failed read --
+//     is a failure in this sense, though it is served as a view.
 //
 // There is at most ONE computation running and at most one queued behind it.
 // A request for a newer generation that arrives mid-computation joins the
@@ -163,7 +165,7 @@ func (c *viewCache) work(life context.Context) {
 		view, err := c.computeOnce(life)
 		c.mu.Lock()
 		f.res = viewResult{gen: gen, at: c.now(), view: view, err: err}
-		if err == nil && (c.last == nil || gen >= c.last.gen) {
+		if err == nil && !view.Incomplete && (c.last == nil || gen >= c.last.gen) {
 			res := f.res
 			c.last = &res
 		}

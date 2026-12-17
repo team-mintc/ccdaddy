@@ -114,6 +114,13 @@ func TestBuildDecidesTheIconTheTooltipAndTheMenu(t *testing.T) {
 			})},
 			state: StateWarn, tip: "ccdad - no live account",
 			menu: append([]string{"a@example.com  five_hour 42%", "b@example.com  five_hour 10%"}, tail...)},
+		{name: "a live account nobody could read",
+			in: Input{View: view(func(s *client.Status) {
+				s.ActiveUUID = ""
+				s.Accounts[0].Active = false
+				s.LiveUnreadable = "the keychain lookup timed out"
+			})},
+			state: StateWarn, tip: "ccdad - the live account is unknown (Claude Code's login store cannot be read)"},
 		{name: "no accounts",
 			in:    Input{View: view(func(s *client.Status) { s.Accounts = nil; s.ActiveUUID = "" })},
 			state: StateWarn, tip: "ccdad - no accounts",

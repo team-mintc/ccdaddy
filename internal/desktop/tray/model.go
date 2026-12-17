@@ -23,6 +23,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/daemon"
 	"github.com/team-mintc/ccdaddy/internal/localapi/client"
 	"github.com/team-mintc/ccdaddy/internal/provider"
+	ccview "github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // State is the icon's state. Its Name is the asset's basename in the
@@ -177,6 +178,9 @@ func Build(in Input) Model {
 		}
 	case len(st.Accounts) == 0:
 		warn = "no accounts"
+	case !hasLive && st.LiveUnreadable != "":
+		// Not "no live account": nobody could read who it is.
+		warn = "the live account is " + ccview.LiveUnreadableLabel
 	case !hasLive:
 		warn = "no live account"
 	case live.Engine != nil && liveTrouble[live.Engine.State] != "":

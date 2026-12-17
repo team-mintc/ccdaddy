@@ -18,6 +18,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 	"github.com/team-mintc/ccdaddy/internal/daemon"
 	"github.com/team-mintc/ccdaddy/internal/history"
 	"github.com/team-mintc/ccdaddy/internal/provider"
@@ -2065,5 +2067,142 @@ func TestStatusPrintsRefsAndMarksTheServingCodexAccount(t *testing.T) {
 	}
 	if l := row("a@example.com", "c1"); !strings.Contains(l, " c1 ") {
 		t.Errorf("the claude row does not print its Ref: %q", l)
+	}
+}
+
+// TestStatusSaysTheLiveLoginIsUnknownWhenItsStoreCannotBeRead: a locked
+// keychain, and a credentials file that cannot be decoded with no item in
+// front of it, are both a live store nobody could read. `ccdad status` says
+// so on the Active line, on stderr and in --json, and does not report "none of
+// the managed accounts", which is what a logged-out machine prints.
+func TestStatusSaysTheLiveLoginIsUnknownWhenItsStoreCannotBeRead(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		live     string
+		answer   cclink.SecurityAnswer
+		err      error
+		wantText string
+	}{
+		{"a locked keychain", liveLoginJSON("RT-uuid-a", ""), cclink.SecurityAnswer{}, errors.New("the keychain lookup timed out"), "the keychain lookup timed out"},
+		{"an unreadable file and no item", "{not json", cclink.SecurityAnswer{Code: 44}, nil, "login store cannot be read: "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			seedAccount(t, "uuid-a", "work@example.com")
+			writeLiveFile(t, tc.live)
+			t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+				return tc.answer, tc.err
+			}))
+
+			code, out, errOut, top := runRoot(t, "status")
+			if code != ExitOK {
+				t.Fatalf("status = %d (%s)", code, top)
+			}
+			if !strings.Contains(out, "Active (Claude): "+view.LiveUnreadableLabel) {
+				t.Errorf("stdout does not say the live login is unknown:\n%s", out)
+			}
+			if strings.Contains(out, noActiveAccountLabel) {
+				t.Errorf("stdout reports an unreadable store as no live login:\n%s", out)
+			}
+			if !strings.Contains(errOut, tc.wantText) {
+				t.Errorf("stderr = %q, want the store's failure (%q)", errOut, tc.wantText)
+			}
+
+			code, out, _, top = runRoot(t, "status", "--json")
+			if code != ExitOK {
+				t.Fatalf("status --json = %d (%s)", code, top)
+			}
+			var doc map[string]any
+			if err := json.Unmarshal([]byte(out), &doc); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if _, ok := doc["activeUuid"]; ok {
+				t.Errorf("activeUuid present with the live store unreadable: %v", doc["activeUuid"])
+			}
+			lu, _ := doc["liveUnreadable"].(string)
+			if lu == "" || !strings.Contains(errOut, view.LiveUnreadableLine(errors.New(lu))) {
+				t.Errorf("liveUnreadable = %q, want the error the stderr notice names", lu)
+			}
+		})
+	}
+}
+
+// TestAnEnvironmentTokenNamesTheLiveAccountPastALockedKeychain: the store is
+// the question only when the environment does not answer it. A setup token
+// exported for the session is what Claude Code uses whatever the keychain
+// holds, so a locked keychain leaves that answer known.
+func TestAnEnvironmentTokenNamesTheLiveAccountPastALockedKeychain(t *testing.T) {
+	isolate(t)
+	seedTokenAccount(t, "uuid-t", "headless@example.com", "setup-token", "sk-ant-oat01-LIVE")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-LIVE")
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+		return cclink.SecurityAnswer{}, errors.New("the keychain lookup timed out")
+	}))
+
+	code, out, errOut, top := runRoot(t, "status")
+	if code != ExitOK {
+		t.Fatalf("status = %d (%s)", code, top)
+	}
+	if !strings.Contains(out, "Active (Claude): headless@example.com") {
+		t.Errorf("stdout does not name the environment's account:\n%s", out)
+	}
+	if strings.Contains(out+errOut, view.LiveUnreadableLabel) || strings.Contains(errOut, "is unknown") {
+		t.Errorf("an answer the environment gave is reported as unknown:\nstdout:\n%s\nstderr:\n%s", out, errOut)
+	}
+}
+
+// TestAStoredKeyIsNotNamedPastALockedKeychain: Claude Code falls through to
+// its stored API key only when no login signs in, and a locked keychain is
+// exactly where nobody can tell whether one does. Naming the key's account
+// would be the one mistake attribution exists to avoid, said with confidence;
+// the live account is unknown.
+func TestAStoredKeyIsNotNamedPastALockedKeychain(t *testing.T) {
+	isolate(t)
+	seedTokenAccount(t, "uuid-k", "key@example.com", cclink.APIKeyKind, "sk-ant-api-STORED")
+	if err := os.WriteFile(mustPath(ccpath.GlobalConfigPath()),
+		[]byte(`{"primaryApiKey":"sk-ant-api-STORED"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+		return cclink.SecurityAnswer{}, errors.New("the keychain lookup timed out")
+	}))
+
+	code, out, _, top := runRoot(t, "status")
+	if code != ExitOK {
+		t.Fatalf("status = %d (%s)", code, top)
+	}
+	if !strings.Contains(out, "Active (Claude): "+view.LiveUnreadableLabel) {
+		t.Errorf("stdout does not say the live login is unknown:\n%s", out)
+	}
+	if strings.Contains(out, "Active (Claude): key@example.com") {
+		t.Errorf("the stored key's account is named past an unreadable store:\n%s", out)
+	}
+}
+
+// TestAnUnmanagedEnvironmentTokenIsNotUnknownPastALockedKeychain: a token
+// exported for the session decides before the store is read, so a locked
+// keychain changes nothing about the answer -- it is a credential ccdad does
+// not manage, said as it always was.
+func TestAnUnmanagedEnvironmentTokenIsNotUnknownPastALockedKeychain(t *testing.T) {
+	isolate(t)
+	seedAccount(t, "uuid-a", "work@example.com")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-SOMEONE-ELSES")
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+		return cclink.SecurityAnswer{}, errors.New("the keychain lookup timed out")
+	}))
+
+	code, out, errOut, top := runRoot(t, "status", "--json")
+	if code != ExitOK {
+		t.Fatalf("status --json = %d (%s)", code, top)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if lu, ok := doc["liveUnreadable"]; ok {
+		t.Errorf("liveUnreadable = %v for an answer the environment gave", lu)
+	}
+	if strings.Contains(errOut, "is unknown") {
+		t.Errorf("stderr reports the environment's answer as unknown:\n%s", errOut)
 	}
 }

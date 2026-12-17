@@ -107,7 +107,8 @@ func viewDocument(ctx context.Context) (localapi.View, error) {
 	for _, n := range snap.Notices {
 		notices = append(notices, strings.TrimRight(n, "\n"))
 	}
-	return localapi.View{Status: out.Bytes(), Screen: screen, Notices: notices}, nil
+	return localapi.View{Status: out.Bytes(), Screen: screen, Notices: notices,
+		Incomplete: snap.LiveUnreadable != nil}, nil
 }
 
 // probeLocalAPI is localapi.Probe, as a seam for the doctor row.

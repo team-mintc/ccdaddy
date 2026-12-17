@@ -153,6 +153,45 @@ func TestAViewIsReusedUntilTheDaemonPublishes(t *testing.T) {
 	step("recovered", http.StatusOK, 6)
 }
 
+// TestAnIncompleteViewIsServedButNotCached: a view computed past a failed read
+// -- Claude Code's login store on a locked keychain -- is answered, because it
+// is the best there is, but the next request computes again instead of being
+// handed "cannot tell" as fresh for viewFresh, and the first complete view
+// after it is cached as usual.
+func TestAnIncompleteViewIsServedButNotCached(t *testing.T) {
+	isolate(t)
+	var calls atomic.Int32
+	var incomplete atomic.Bool
+	incomplete.Store(true)
+	compute := func(ctx context.Context) (View, error) {
+		calls.Add(1)
+		v, err := fixedView(ctx)
+		v.Incomplete = incomplete.Load()
+		return v, err
+	}
+	s, _ := running(t, Config{View: compute})
+	step := func(what string, wantCalls int32) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, s.url("/v1/view"), nil)
+		req.Header.Set("Authorization", "Bearer "+s.token)
+		resp, body := do(t, req)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: status %d, want 200 (an incomplete view is still an answer)", what, resp.StatusCode)
+		}
+		if strings.Contains(body, "ncomplete") {
+			t.Fatalf("%s: the marker reached the wire: %s", what, body)
+		}
+		if got := calls.Load(); got != wantCalls {
+			t.Fatalf("%s: %d computations so far, want %d", what, got, wantCalls)
+		}
+	}
+	step("an incomplete view", 1)
+	step("the same generation, within viewFresh", 2)
+	incomplete.Store(false)
+	step("the store reads again", 3)
+	step("a complete view is cached", 3)
+}
+
 // TestTheFirstClientGivingUpDoesNotFailTheOthers: the computation runs on the
 // server's lifetime, not on the request that started it, so cancelling that
 // request leaves the others waiting for, and getting, the answer.

@@ -434,9 +434,19 @@
   function drawMini(screen, notices) {
     const out = [header(screen)];
     let any = false;
+    // liveUnreadable: Claude has no live row because nobody could read which
+    // one is. Said in the Claude lane's place, so a served Codex lane beside
+    // it cannot hide it, and never as "no account is live".
+    let unknown = false;
     for (const s of screen.sections || []) {
       const r = s.rows.find(function (x) { return x.live || x.serving; });
-      if (!r) continue;
+      if (!r) {
+        if (s.provider === 'claude' && screen.liveUnreadable && !unknown) {
+          unknown = true;
+          out.push(el('p', 'state-message', screen.liveUnreadable));
+        }
+        continue;
+      }
       any = true;
       const lane = el('section', 'mlane');
       const head = el('div', 'mlane-head');
@@ -453,7 +463,7 @@
       }
       out.push(lane);
     }
-    if (!any) out.push(el('p', 'state-message', 'No account is live on this machine.'));
+    if (!any && !unknown) out.push(el('p', 'state-message', 'No account is live on this machine.'));
 
     const foot = el('footer', 'mfoot');
     if (notices.length) {

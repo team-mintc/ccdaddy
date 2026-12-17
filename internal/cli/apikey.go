@@ -439,6 +439,15 @@ func noteEnvKeyApproval(cmd *cobra.Command, env identity.APIKeyEnvironment) {
 // have nowhere to put the sentence.
 func attributeLive(live cclink.Blob, accounts []store.Account,
 	lookup func(uuid string) (cclink.Blob, error)) (store.Account, bool) {
+	res := liveAttribution(live, accounts, lookup)
+	return res.Account, res.OK
+}
+
+// liveAttribution is attributeLive's whole answer, for the one caller that
+// must know whether it depended on the login store (Attribution.ReadsLoginStore):
+// the dashboard, whose store read can fail.
+func liveAttribution(live cclink.Blob, accounts []store.Account,
+	lookup func(uuid string) (cclink.Blob, error)) switcher.Attribution {
 	cfg, err := cclink.LoadGlobalConfig()
 	if err != nil {
 		cfg = nil
@@ -448,9 +457,8 @@ func attributeLive(live cclink.Blob, accounts []store.Account,
 	// user through here. Commands that DO report a source read it themselves --
 	// `which` takes it from cclink.LoadWithSource alongside the blob. If this
 	// ever starts returning res.Via, it has to take the source too.
-	res := switcher.AttributeLogin(live, accounts, lookup,
+	return switcher.AttributeLogin(live, accounts, lookup,
 		claudeAPIKeyEnvironment(cfg), claudeOAuthEnvironment(), cclink.SourceNone)
-	return res.Account, res.OK
 }
 
 // projectSettingsFiles names the per-project settings Claude Code merges,

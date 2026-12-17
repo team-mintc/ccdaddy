@@ -239,6 +239,14 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(s.problem, "the ccdad daemon is stopped")
     }
 
+    func testAnUnreadableLoginStoreIsNotNoLiveAccount() throws {
+        let s = WidgetSnapshot.from(
+            try replacing([(#""activeUuid": "u-live","#, #""liveUnreadable": "the keychain lookup timed out","#)]),
+            state: .warn, failure: nil, now: t0)
+        XCTAssertNil(s.live)
+        XCTAssertEqual(s.problem, "the live account is unknown: its login store cannot be read")
+    }
+
     func testWriteReportsOnlyContentChangesAndKeepsAHeartbeat() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }

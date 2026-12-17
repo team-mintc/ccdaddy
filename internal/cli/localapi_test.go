@@ -22,6 +22,8 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/daemon"
 	"github.com/team-mintc/ccdaddy/internal/desktop"
 	"github.com/team-mintc/ccdaddy/internal/localapi"
+	"github.com/team-mintc/ccdaddy/internal/localapi/client"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 func desktopEnv(value string) func(string) string {
@@ -358,4 +360,98 @@ func TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain(t *testing.T) {
 	if inFlight != 0 {
 		t.Fatalf("%d keychain reads still running after viewDocument returned", inFlight)
 	}
+}
+
+// TestAViewOnALockedKeychainSaysTheLiveLoginIsUnknown: each keychain read
+// gives up at its own bound, well inside the view's deadline, so a locked
+// keychain does not end the computation -- it finishes, with nothing
+// attributed. That view must say the live login is unknown, on every half of
+// the document a desktop surface reads, and must be marked Incomplete so the
+// cache does not hand it out as fresh.
+func TestAViewOnALockedKeychainSaysTheLiveLoginIsUnknown(t *testing.T) {
+	isolate(t)
+	seedAccount(t, "uuid-a", "work@example.com")
+	writeLiveFile(t, liveLoginJSON("RT-uuid-a", ""))
+	locked := errors.New("security: the keychain lookup timed out")
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+		return cclink.SecurityAnswer{}, locked
+	}))
+
+	v, err := viewDocument(context.Background())
+	if err != nil {
+		t.Fatalf("viewDocument = %v, want a view: a store that cannot be read is a state to show, not a failure", err)
+	}
+	if !v.Incomplete {
+		t.Error("the view is not marked Incomplete: the cache would serve it as fresh")
+	}
+
+	var c client.View
+	if err := json.Unmarshal(mustJSON(t, v), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Status.ActiveUUID != "" {
+		t.Errorf("activeUuid = %q with the live store unreadable", c.Status.ActiveUUID)
+	}
+	if !strings.Contains(c.Status.LiveUnreadable, locked.Error()) {
+		t.Errorf("status liveUnreadable = %q, want the read's error", c.Status.LiveUnreadable)
+	}
+
+	var screen view.Screen
+	if err := json.Unmarshal(v.Screen, &screen); err != nil {
+		t.Fatal(err)
+	}
+	if screen.LiveUnreadable != view.LiveUnreadableLine(locked) {
+		t.Errorf("screen liveUnreadable = %q, want %q", screen.LiveUnreadable, view.LiveUnreadableLine(locked))
+	}
+	if got := screen.Summary[0]; got.Value != view.LiveUnreadableLabel {
+		t.Errorf("the screen's first summary line = %+v, want the Active (Claude) value %q", got, view.LiveUnreadableLabel)
+	}
+	if !containsString(v.Notices, view.LiveUnreadableLine(locked)) {
+		t.Errorf("notices = %q, want the live-store sentence among them", v.Notices)
+	}
+}
+
+// TestAReadableLiveStoreLeavesTheViewComplete is the control: the same machine
+// with a keychain that answers "no item" is attributed from the file, and
+// nothing about it is unknown.
+func TestAReadableLiveStoreLeavesTheViewComplete(t *testing.T) {
+	isolate(t)
+	seedAccount(t, "uuid-a", "work@example.com")
+	writeLiveFile(t, liveLoginJSON("RT-uuid-a", ""))
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(context.Context, ...string) (cclink.SecurityAnswer, error) {
+		return cclink.SecurityAnswer{Code: 44}, nil
+	}))
+
+	v, err := viewDocument(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Incomplete {
+		t.Error("a view read from a readable store is marked Incomplete")
+	}
+	var c client.View
+	if err := json.Unmarshal(mustJSON(t, v), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Status.ActiveUUID != "uuid-a" || c.Status.LiveUnreadable != "" {
+		t.Errorf("activeUuid = %q, liveUnreadable = %q; want uuid-a and nothing unknown", c.Status.ActiveUUID, c.Status.LiveUnreadable)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func containsString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

@@ -36,6 +36,11 @@ type Screen struct {
 	// Legends map each section's column headers back to the wire's window
 	// names, one per section that has windows.
 	Legends []string `json:"legends"`
+	// LiveUnreadable is LiveUnreadableLine when Claude Code's login store
+	// could not be read, and absent otherwise: no row is live then because
+	// nobody could tell which one is, and a surface that has a sentence for
+	// "no account is live" must say this one instead.
+	LiveUnreadable string `json:"liveUnreadable,omitempty"`
 }
 
 // ScreenSection is one provider's half of the table.
@@ -113,6 +118,9 @@ func (s Snapshot) Screen() Screen {
 		Hover:    nonNil(s.HoverLines()),
 		Notes:    nonNil(TrailerLines(s.Rows, ColumnsOf(s.Rows), nil)),
 		Legends:  []string{},
+	}
+	if s.LiveUnreadable != nil {
+		out.LiveUnreadable = LiveUnreadableLine(s.LiveUnreadable)
 	}
 	state := ListColumn{Kind: ColumnState}
 	for _, sec := range Sections(s.Rows) {

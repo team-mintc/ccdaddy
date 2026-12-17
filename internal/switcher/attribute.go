@@ -181,6 +181,16 @@ type Attribution struct {
 	// established. A token handed over in CLAUDE_CODE_OAUTH_TOKEN is not
 	// rotated by anything ccdad can miss, so there the claim can be made.
 	FromLoginStore bool
+	// ReadsLoginStore says the answer depended on what the login store holds:
+	// the login path, the profile path (which applies or not by the login),
+	// and the fall-through to a stored key or to nothing, which Claude Code
+	// reaches only because no login signs in. False when an environment
+	// credential decided before the store was consulted.
+	//
+	// A caller whose store read FAILED handed in no login, and on these paths
+	// that produced an answer about an empty store, not about this machine:
+	// it must report the live account as unknown rather than any of them.
+	ReadsLoginStore bool
 }
 
 // LoginOf reads the credentials file as the two fields the OAuth resolver's
@@ -287,22 +297,22 @@ func AttributeLogin(live cclink.Blob, accounts []store.Account,
 		// The store that ANSWERED, not a constant. On macOS the keychain item
 		// is read before the file, so naming the file here was wrong on exactly
 		// the machines where which store it is mattered.
-		return Attribution{Account: acct, OK: ok, Via: liveSource.String(), FromLoginStore: true}
+		return Attribution{Account: acct, OK: ok, Via: liveSource.String(), FromLoginStore: true, ReadsLoginStore: true}
 	case oauthSource != identity.OAuthNone:
 		// Everything else on this axis is a mechanism ccdad can name and an
 		// account it cannot: the credential is behind a descriptor, in a file
 		// it must not read, or another program's entirely.
-		return Attribution{Via: oauthSource.String()}
+		return Attribution{Via: oauthSource.String(), ReadsLoginStore: oauthSource == identity.OAuthProfile}
 	}
 
 	// No login anywhere, so Claude Code falls through to its stored key.
 	if source == identity.APIKeyManaged {
 		if acct, ok := APIKeyOwner(accounts, lookup, key); ok {
-			return Attribution{Account: acct, OK: true, Via: source.String()}
+			return Attribution{Account: acct, OK: true, Via: source.String(), ReadsLoginStore: true}
 		}
-		return Attribution{Via: source.String()}
+		return Attribution{Via: source.String(), ReadsLoginStore: true}
 	}
-	return Attribution{Via: "none"}
+	return Attribution{Via: "none", ReadsLoginStore: true}
 }
 
 // APIKeyOwner finds the managed account whose stored credential is key.

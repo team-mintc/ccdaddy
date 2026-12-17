@@ -116,8 +116,9 @@ func writeStatusJSON(cmd *cobra.Command, snap view.Snapshot, probeErr error) err
 // view computation -- is not held past it by a `security` spawn waiting on a
 // locked keychain. A snapshot whose context ended before it was finished is
 // refused with the context's error rather than returned: the reads it cut
-// short would render as "no live login", and a view computed that way would
-// be served as an answer.
+// short are not the machine's state, and the caller has given up on the
+// answer. A store read that failed on its OWN bound, with the context still
+// live, is a state and is rendered as one (Snapshot.LiveUnreadable).
 func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Snapshot, probeErr, err error) {
 	ctx := cmd.Context()
 	if ctx == nil {
@@ -129,15 +130,30 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	}
 	accounts := s.Accounts()
 
-	// An unreadable live file costs the active marker and nothing else. Status
+	// An unreadable live store costs the active marker and nothing else. Status
 	// is what a user reaches for when something is already wrong. One read of
 	// both stores, which the held-login notices below use as well.
+	//
+	// It costs the marker but it is NOT reported as "no live login": a locked
+	// keychain and a logged-out Claude Code would otherwise render the same
+	// snapshot. liveUnreadable is the store's failure -- the item's, or the
+	// file's when there is no item -- and it reaches the snapshot whenever the
+	// attribution depended on the store (Attribution.ReadsLoginStore). Then
+	// whatever it answered was about an empty store, and that includes a
+	// stored API key, which Claude Code uses only when no login signs in. An
+	// environment credential that decides before the store is still named.
 	stores, storesErr := cclink.ReadLoginStoresContext(ctx)
-	live, _, _ := stores.Live()
+	live, _, liveErr := stores.Live()
 	if storesErr != nil {
-		live = nil
+		live, liveErr = nil, storesErr
 	}
-	active, hasActive := attributeLive(live, accounts, s.Credentials)
+	attr := liveAttribution(live, accounts, s.Credentials)
+	active, hasActive := attr.Account, attr.OK
+	var liveUnreadable error
+	if liveErr != nil && attr.ReadsLoginStore {
+		liveUnreadable = liveErr
+		active, hasActive = store.Account{}, false
+	}
 
 	// Every notice is said on stderr AND kept for the Snapshot, through this one
 	// arm, so no notice can reach one of the two and not the other.
@@ -145,6 +161,9 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	say := func(n string) {
 		fmt.Fprint(cmd.ErrOrStderr(), n)
 		notices = append(notices, n)
+	}
+	if liveUnreadable != nil {
+		say(view.LiveUnreadableLine(liveUnreadable) + "\n")
 	}
 	for _, n := range spentLoginNotices(s, stores, storesErr) {
 		say(n)
@@ -254,6 +273,9 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	}
 
 	activeLabel := noActiveAccountLabel
+	if liveUnreadable != nil {
+		activeLabel = view.LiveUnreadableLabel
+	}
 	for _, r := range rows {
 		if r.Active {
 			activeLabel = r.Account.Label()
@@ -279,6 +301,7 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 		Rows:              rows,
 		Report:            report,
 		ActiveLabel:       activeLabel,
+		LiveUnreadable:    liveUnreadable,
 		CodexServingLabel: codexLabel,
 		CodexServingUUID:  codexUUID,
 		Strategy:          selectedStrategy(cfg),
@@ -654,6 +677,12 @@ func statusPayload(snap view.Snapshot, probeErr error) map[string]any {
 	}
 	if hasActive {
 		payload["activeUuid"] = activeUUID
+	}
+	// Present exactly when activeUuid is absent because nobody could tell, not
+	// because nobody is logged in: a consumer that read the missing key alone
+	// would report a locked keychain as a logged-out Claude Code.
+	if snap.LiveUnreadable != nil {
+		payload["liveUnreadable"] = snap.LiveUnreadable.Error()
 	}
 	// A separate key from activeUuid because it describes the Codex lane's
 	// pointer, not Claude Code's live credential.

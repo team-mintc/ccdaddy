@@ -52,6 +52,25 @@ must reference accounts by `uuid` or `alias`.
   (`TestALoginThatStopsAskingStopsHoldingTheInterval`), and a retried
   adoption held for another login's turn no longer comes back as a profile
   request about its own login (`TestAHeldAdoptionRetryDoesNotBecomeAnAsk`).
+- **A login store that cannot be read is no longer shown as "no live
+  login".** Each keychain read gives up at its own bound, well inside the
+  local API's deadline, so a view computed on a locked keychain finished
+  normally with nothing attributed, and the desktop screen, the tray and
+  `ccdad status` all said nobody was logged in -- the screen for five
+  seconds at a time, from the cache. The store's failure is now a state of
+  its own: the Active line reads `unknown (Claude Code's login store cannot
+  be read)`, a notice gives the read's error, `ccdad status --json` carries
+  it as `liveUnreadable`, the compact screen and the trays say it in place of
+  "no account is live", and the view is served but never cached
+  (`TestAViewOnALockedKeychainSaysTheLiveLoginIsUnknown`,
+  `TestStatusSaysTheLiveLoginIsUnknownWhenItsStoreCannotBeRead`,
+  `TestAnIncompleteViewIsServedButNotCached`). A stored API key's account
+  is not named past it either, since Claude Code uses that key only when no
+  login signs in (`TestAStoredKeyIsNotNamedPastALockedKeychain`); an
+  environment credential decides before the store and is reported as before
+  (`TestAnEnvironmentTokenNamesTheLiveAccountPastALockedKeychain`,
+  `TestAnUnmanagedEnvironmentTokenIsNotUnknownPastALockedKeychain`). The
+  menu-bar widget says the same.
 - **The cask asks for macOS as `depends_on macos: :sonoma`,** the form
   `brew style` accepts, not the deprecated `">= :sonoma"` string.
 

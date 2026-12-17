@@ -441,6 +441,13 @@ type View struct {
 	// Notices are the sentences that command writes to stderr beside it: a
 	// login held back, a cache that could not be read. Never null.
 	Notices []string `json:"notices"`
+	// Incomplete marks a view computed past a read that failed -- Claude
+	// Code's login store, on a locked keychain -- so it says "cannot tell"
+	// where a later computation may know. It is served to the requests that
+	// waited on it and never cached: the next request computes again rather
+	// than being handed the failure as fresh for viewFresh. Not on the wire;
+	// the documents above say what failed.
+	Incomplete bool `json:"-"`
 }
 
 func (s *Server) serveView(w http.ResponseWriter, r *http.Request) {

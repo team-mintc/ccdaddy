@@ -225,7 +225,7 @@ func TestTheScriptDrawsEveryPartOfTheScreen(t *testing.T) {
 			t.Errorf("app.js never reads screen.%s", key)
 		}
 	}
-	for _, key := range []string{".notices", ".live", ".serving", ".windows", ".pct", ".threshold", ".reset", ".status", ".label", ".ref", "/v1/session", "/v1/view", "/v1/events", "mini"} {
+	for _, key := range []string{".notices", ".liveUnreadable", ".live", ".serving", ".windows", ".pct", ".threshold", ".reset", ".status", ".label", ".ref", "/v1/session", "/v1/view", "/v1/events", "mini"} {
 		if !strings.Contains(js, key) {
 			t.Errorf("app.js never mentions %s", key)
 		}

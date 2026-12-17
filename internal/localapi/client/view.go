@@ -34,6 +34,9 @@ type Status struct {
 	// ActiveUUID is Claude Code's live account; absent when none is
 	// attributable.
 	ActiveUUID string `json:"activeUuid,omitempty"`
+	// LiveUnreadable is why ActiveUUID is absent when Claude Code's login
+	// store could not be read: the live account is unknown, not none.
+	LiveUnreadable string `json:"liveUnreadable,omitempty"`
 	// CodexServingUUID is the account the Codex lane serves next.
 	CodexServingUUID string `json:"codexServingUuid,omitempty"`
 	// Mode is the ranking mode; absent when no ranking ran.

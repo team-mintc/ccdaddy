@@ -12,8 +12,13 @@ public struct ViewDocument: Decodable, Equatable, Sendable {
     public struct Status: Decodable, Equatable, Sendable {
         public let daemon: Daemon
         public let accounts: [Account]
-        /// Claude Code's live account. Absent when no account is live.
+        /// Claude Code's live account. Absent when no account is live, or
+        /// when nobody could tell (liveUnreadable).
         public let activeUuid: String?
+        /// Why the live account is unknown: Claude Code's login store could
+        /// not be read (a locked keychain). Present only then, and it means
+        /// activeUuid is absent for that reason, not because nobody is live.
+        public let liveUnreadable: String?
         /// The account the Codex lane serves next, when there is one.
         public let codexServingUuid: String?
     }

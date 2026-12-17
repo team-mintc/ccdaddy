@@ -24,7 +24,17 @@ type Snapshot struct {
 	Now         time.Time
 	Rows        []Row
 	Report      daemon.Report
-	ActiveLabel string // "work@example.com (work)", or "none of the managed accounts"
+	ActiveLabel string // "work@example.com (work)", "none of the managed accounts", or LiveUnreadableLabel
+	// LiveUnreadable is why no account could be named as Claude Code's live
+	// login: the store Claude Code reads first could not be read (a locked
+	// keychain, an unreadable credentials file), so the attribution had
+	// nothing to attribute. nil whenever the answer is known, including when
+	// an environment credential named the account without the store.
+	//
+	// It is what keeps "cannot tell" from rendering as "nobody": without it a
+	// read that failed and a machine that is logged out produce the same
+	// snapshot, and every surface says the second.
+	LiveUnreadable error
 	// CodexServingLabel is the account ccdad's proxy tries first for the next
 	// request in each unpinned Codex session, or "" when there is no pointer or it names no stored account.
 	//
@@ -218,6 +228,17 @@ func (s Snapshot) StrategyLabel() string {
 		return "hover"
 	}
 	return s.Strategy
+}
+
+// LiveUnreadableLabel is Snapshot.ActiveLabel when Snapshot.LiveUnreadable is
+// set: the Active (Claude) line's value for a live login nobody could read.
+const LiveUnreadableLabel = "unknown (Claude Code's login store cannot be read)"
+
+// LiveUnreadableLine is the sentence every surface says for that state, with
+// the read's own error: `ccdad status` writes it as a notice, and the desktop
+// screen draws it where it would otherwise say no account is live.
+func LiveUnreadableLine(err error) string {
+	return fmt.Sprintf("Which account Claude Code is using is unknown: its login store cannot be read: %v", err)
 }
 
 // ActiveLine is who this machine is spending, in ONE line, for `ccdad which`

@@ -78,6 +78,9 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         var problem: String?
         if view.status.daemon.state != "running" {
             problem = "the ccdad daemon is \(view.status.daemon.state)"
+        } else if live == nil && view.status.liveUnreadable != nil {
+            // Not "no account is live": nobody could read which one is.
+            problem = "the live account is unknown: its login store cannot be read"
         } else if live == nil {
             problem = "no account is live"
         }
