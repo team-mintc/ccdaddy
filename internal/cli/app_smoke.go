@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -29,11 +31,24 @@ import (
 // through SmokeScript and a message handler every smoke window carries, the
 // console is kept and no message box is shown (CI reads the output, and
 // nobody can dismiss a box), and a link out of the page opens nothing.
-// scripts/smoke-desktop-linux.sh is the same check for the Linux window.
 //
 // The flag's value is the case to run (see smokeCase); a bare --smoke is
 // smokePage.
 const smokeFlag = "smoke"
+
+// smokeServeFlag is `ccdad app --smoke-serve`: serve a case's stub daemon,
+// print the address that hands out its URLs (smokeAppURLPath), and serve
+// until stopped. It opens no window and needs no desktop session.
+// scripts/smoke-desktop-linux.sh runs it for the Linux window, which is a
+// program of its own and asks for its URL through `ccdad app-url`: a stub
+// `ccdad` beside it fetches the URL from that address. So the Linux and the
+// Windows smoke serve the same pages, from this file.
+const smokeServeFlag = "smoke-serve"
+
+// smokeAppURLPath is where a served stub daemon hands out its next URL, the
+// one `ccdad app-url` would print; ?mode=mini asks for the mini window's,
+// and a mode the daemon was not started for is refused.
+const smokeAppURLPath = "/smoke/app-url"
 
 // smokeCase is what a smoke run opens.
 type smokeCase string
@@ -41,6 +56,11 @@ type smokeCase string
 const (
 	// smokePage is the stub page for the window's mode.
 	smokePage smokeCase = "page"
+	// smokeMoved is a page whose session ended on a daemon that moved: the
+	// window's first fresh URL names a port nothing listens on, so the
+	// window must retry a fresh URL that failed to load, and the next one
+	// names the fresh page.
+	smokeMoved smokeCase = "moved"
 	// smokeFragment is a page whose session ended on a daemon that kept
 	// running: the window's fresh URL differs from the page's address only in
 	// its fragment, which a web view takes as a jump within the document, so
@@ -59,10 +79,11 @@ const (
 // parseSmokeCase reads --smoke's value.
 func parseSmokeCase(s string) (smokeCase, error) {
 	switch c := smokeCase(s); c {
-	case smokePage, smokeFragment, smokeErrorPage:
+	case smokePage, smokeMoved, smokeFragment, smokeErrorPage:
 		return c, nil
 	}
-	return "", UsageError("--%s takes %s, %s or %s, not %q", smokeFlag, smokePage, smokeFragment, smokeErrorPage, s)
+	return "", UsageError("--%s and --%s take %s, %s, %s or %s, not %q", smokeFlag, smokeServeFlag,
+		smokePage, smokeMoved, smokeFragment, smokeErrorPage, s)
 }
 
 // smokeReopenedTitle is the title a reopen case's fresh page carries.
@@ -98,6 +119,7 @@ func smokeWant(c smokeCase, mini bool) string {
 // hands out the URLs `ccdad app-url` would, and serves the pages they name.
 type smokeDaemon struct {
 	addr string
+	dead string // a loopback address nothing listens on (smokeMoved)
 	kind smokeCase
 	mini bool
 	app  fs.FS // the web UI's own files: a reopen case runs its app.js
@@ -109,10 +131,11 @@ type smokeDaemon struct {
 // appURL is the case's next URL, shaped like the one `ccdad app-url` prints:
 // the app path, the mode in the query, a token in the fragment.
 //
-// A reopen case's first URL carries a token the stub refuses, so the page
-// asks to be reopened; every later one names the same page with a token the
-// stub takes. smokeErrorPage hands out a URL in between whose page the stub
-// does not answer.
+// A reopen case's first URL names a page asking to be reopened (for
+// smokeMoved by its title, for the others by a token the stub refuses);
+// every later one names the fresh page (with a token the stub takes).
+// smokeMoved and smokeErrorPage hand out a URL in between whose page does
+// not load: on smokeMoved's dead port, or one the stub does not answer.
 func (d *smokeDaemon) appURL() (string, error) {
 	d.mu.Lock()
 	n := d.calls
@@ -128,6 +151,15 @@ func (d *smokeDaemon) appURL() (string, error) {
 	u += "?"
 	if d.mini {
 		u += "mode=mini&"
+	}
+	if d.kind == smokeMoved {
+		switch n {
+		case 0:
+			return u + "gen=old#t=" + smokeOldToken, nil
+		case 1:
+			return strings.Replace(u, d.addr, d.dead, 1) + "gen=new#t=" + smokeGoneToken, nil
+		}
+		return u + "gen=new#t=" + smokeNewToken, nil
 	}
 	switch {
 	case n == 0:
@@ -164,6 +196,14 @@ const smokeReopenPage = `<!doctype html><html><head><meta charset=utf-8>` +
 
 func (d *smokeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
+	case r.URL.Path == smokeAppURLPath:
+		if mini := r.URL.Query().Get("mode") == "mini"; mini != d.mini {
+			http.Error(w, fmt.Sprintf("this stub serves mini=%v, asked for mini=%v", d.mini, mini), http.StatusConflict)
+			return
+		}
+		u, _ := d.appURL()
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = fmt.Fprintln(w, u)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/session":
 		if r.Header.Get("Authorization") != "Bearer "+smokeNewToken {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -189,28 +229,73 @@ func (d *smokeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Closes the connection with no answer, as a daemon that is not
 		// there would leave the web view.
 		panic(http.ErrAbortHandler)
-	case r.URL.Query().Get("gen") != "":
+	case r.URL.Query().Get("gen") == "frag" || r.URL.Query().Get("gen") == "err":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(smokeReopenPage))
 	default:
+		// A page whose title is the whole check: smokeMoved's page asking
+		// to be reopened and its fresh one, or the stub page for the mode.
+		title := smokePageTitle(r.URL.Query().Get("mode") == "mini")
+		switch r.URL.Query().Get("gen") {
+		case "old":
+			title = webui.ReopenTitle
+		case "new":
+			title = smokeReopenedTitle
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		fmt.Fprintf(w, "<!doctype html><html><head><meta charset=utf-8><title>%s</title></head><body>smoke</body></html>",
-			html.EscapeString(smokePageTitle(r.URL.Query().Get("mode") == "mini")))
+			html.EscapeString(title))
 	}
 }
 
-// runAppSmoke is a smoke run of the window run opens. The stub daemon is
-// served on a loopback port the kernel picks, and the window's state (its
-// remembered position, its WebView2 profile) goes to a throwaway directory.
-func runAppSmoke(cmd *cobra.Command, kind smokeCase, mini bool, run func(appwindow.Options) error) error {
+// startSmokeDaemon serves a case's stub daemon on a loopback port the kernel
+// picks, until stop is called.
+func startSmokeDaemon(kind smokeCase, mini bool) (d *smokeDaemon, stop func(), err error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return fmt.Errorf("smoke: the stub page cannot listen: %w", err)
+		return nil, nil, fmt.Errorf("smoke: the stub daemon cannot listen: %w", err)
 	}
-	d := &smokeDaemon{addr: ln.Addr().String(), kind: kind, mini: mini, app: webui.FS()}
+	// A port nothing listens on: bound and released, so a load there is
+	// refused. It is bound while the stub's own port is held, so the two
+	// cannot be the same port.
+	dead, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		_ = ln.Close()
+		return nil, nil, fmt.Errorf("smoke: the stub daemon cannot listen: %w", err)
+	}
+	deadAddr := dead.Addr().String()
+	_ = dead.Close()
+	d = &smokeDaemon{addr: ln.Addr().String(), dead: deadAddr, kind: kind, mini: mini, app: webui.FS()}
 	srv := &http.Server{Handler: d, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	return d, func() { _ = srv.Close() }, nil
+}
+
+// serveAppSmoke is `ccdad app --smoke-serve`: it serves a case's stub daemon
+// and prints the address its URLs are handed out at, until ctx is done.
+func serveAppSmoke(ctx context.Context, w io.Writer, kind smokeCase, mini bool) error {
+	d, stop, err := startSmokeDaemon(kind, mini)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	if _, err := fmt.Fprintf(w, "http://%s%s\n", d.addr, smokeAppURLPath); err != nil {
+		return err
+	}
+	<-ctx.Done()
+	return nil
+}
+
+// runAppSmoke is a smoke run of the window run opens, against the case's
+// stub daemon, which the window asks for its URLs in this process. The
+// window's state (its remembered position, its WebView2 profile) goes to a
+// throwaway directory.
+func runAppSmoke(cmd *cobra.Command, kind smokeCase, mini bool, run func(appwindow.Options) error) error {
+	d, stop, err := startSmokeDaemon(kind, mini)
+	if err != nil {
+		return err
+	}
+	defer stop()
 
 	dir, err := os.MkdirTemp("", "ccdad-app-smoke-")
 	if err != nil {

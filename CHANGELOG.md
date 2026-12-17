@@ -52,6 +52,13 @@ must reference accounts by `uuid` or `alias`.
   Windows window ended a smoke run on the page asking to be reopened rather
   than its replacement; both shells now end one on the same rule
   (`TestSmokeLoadedSkipsTheReplacedPage`).
+- **Both desktop smokes serve the same stub.** The Linux smoke carried a
+  Python copy of the stub daemon's pages and tokens that no test held to the
+  Go original; it now serves the window `ccdad app --smoke-serve=<case>`, the
+  stub `ccdad app --smoke` opens the Windows window on, and needs curl
+  instead of Python. Its moved-daemon case moved into that stub as
+  `--smoke=moved`, so the Windows smoke runs it too
+  (`TestAppSmokeMovedCaseFailsTheFirstFreshPage`).
 - **`ccdad doctor` names Claude Code's version again under the app-bundle
   layout.** From 2.1.347 the macOS installer puts the binary in
   `claude/versions/bundles/<version>@<hash>/claude.app/Contents/MacOS/` and

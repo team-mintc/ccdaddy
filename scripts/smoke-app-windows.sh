@@ -2,9 +2,10 @@
 #
 # Open the Windows app window on a stub page and check that the page finished
 # loading, for both the full and the mini window, and that a page asking to be
-# reopened is replaced by a fresh one whose URL differs from the page's address
-# only in its fragment: from the page itself (fragment), and from the error
-# page a fresh URL that failed to load left behind (errorpage). The Windows
+# reopened is replaced by a fresh one: on a daemon that moved (moved), and on
+# the same daemon, whose fresh URL differs from the page's address only in its
+# fragment, from the page itself (fragment) and from the error page a fresh
+# URL that failed to load left behind (errorpage). The Windows
 # counterpart of scripts/smoke-desktop-linux.sh, run by CI on a windows-latest
 # runner, where the WebView2 runtime is preinstalled.
 #
@@ -13,8 +14,10 @@
 #
 # `ccdad app --smoke` serves the stub page itself and keeps the window's state
 # in a throwaway directory, so no daemon, account or store is involved; a
-# reopen case (--smoke=fragment, --smoke=errorpage) stands in for the daemon
-# too, and runs the web UI's own app.js, the copy embedded in the binary. The
+# reopen case (--smoke=moved, --smoke=fragment, --smoke=errorpage) stands in
+# for the daemon too, and the last two run the web UI's own app.js, the copy
+# embedded in the binary. scripts/smoke-desktop-linux.sh serves the Linux
+# window the same stub daemon, through `ccdad app --smoke-serve`. The
 # store is pointed at a temporary directory anyway, and the desktop check is
 # forced on: the question here is whether the window opens and loads, and
 # whether this runner's session counts as a desktop is a different one,
@@ -46,12 +49,12 @@ if [ ! -f "$bin" ]; then
 fi
 
 failed=0
-for mode in main mini fragment errorpage; do
+for mode in main mini moved fragment errorpage; do
 	flags=--smoke
 	want=$mode
 	case $mode in
 	mini) flags="--smoke --mini" ;;
-	fragment | errorpage)
+	moved | fragment | errorpage)
 		flags=--smoke=$mode
 		want=reopened
 		;;

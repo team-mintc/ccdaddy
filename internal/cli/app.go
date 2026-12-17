@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -125,7 +127,7 @@ func besideThenPath(exe func() (string, error), lookPath func(string) (string, e
 
 func newAppCmd() *cobra.Command {
 	var mini bool
-	var smoke string
+	var smoke, smokeServe string
 	cmd := &cobra.Command{
 		Use:   "app",
 		Short: "Open the desktop app window",
@@ -136,6 +138,18 @@ func newAppCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if cmd.Flags().Changed(smokeServeFlag) {
+				if cmd.Flags().Changed(smokeFlag) {
+					return UsageError("--%s and --%s are two different runs; give one", smokeFlag, smokeServeFlag)
+				}
+				kind, err := parseSmokeCase(smokeServe)
+				if err != nil {
+					return err
+				}
+				ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+				defer stop()
+				return serveAppSmoke(ctx, cmd.OutOrStdout(), kind, mini)
+			}
 			// Changed, not a non-empty value: --smoke= is a smoke run with no
 			// case, refused, never a real launch that CI cannot dismiss.
 			var kind smokeCase
@@ -150,9 +164,12 @@ func newAppCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&mini, strings.TrimPrefix(miniFlag, "--"), false, "open the small always-on-top window")
-	cmd.Flags().StringVar(&smoke, smokeFlag, "", "open the window on a stub page, report whether it loaded, and exit (Windows, for CI); =fragment or =errorpage runs a reopen case")
+	cmd.Flags().StringVar(&smoke, smokeFlag, "", "open the window on a stub page, report whether it loaded, and exit (Windows, for CI); =moved, =fragment or =errorpage runs a reopen case")
 	cmd.Flags().Lookup(smokeFlag).NoOptDefVal = string(smokePage)
 	_ = cmd.Flags().MarkHidden(smokeFlag)
+	cmd.Flags().StringVar(&smokeServe, smokeServeFlag, "", "serve a smoke case's stub daemon, print where it hands out URLs, and serve until stopped (for the Linux window's smoke)")
+	cmd.Flags().Lookup(smokeServeFlag).NoOptDefVal = string(smokePage)
+	_ = cmd.Flags().MarkHidden(smokeServeFlag)
 	return cmd
 }
 

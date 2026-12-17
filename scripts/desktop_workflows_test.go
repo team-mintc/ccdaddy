@@ -196,7 +196,7 @@ func TestTheWindowsSmokeScriptReadsWhatTheAppPrints(t *testing.T) {
 	if !strings.Contains(script, `"ccdad app: smoke: ok: loaded \"ccdad smoke page $want\""`) {
 		t.Error("smoke-app-windows.sh does not look for the line ccdad app --smoke prints")
 	}
-	if !strings.Contains(script, "for mode in main mini fragment errorpage; do") || !strings.Contains(script, "flags=--smoke=$mode") {
+	if !strings.Contains(script, "for mode in main mini moved fragment errorpage; do") || !strings.Contains(script, "flags=--smoke=$mode") {
 		t.Error("smoke-app-windows.sh does not run the reopen cases ccdad app --smoke=<case> offers")
 	}
 	app, err := os.ReadFile(filepath.Join("..", "internal", "cli", "app_smoke.go"))
@@ -204,9 +204,46 @@ func TestTheWindowsSmokeScriptReadsWhatTheAppPrints(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{`"ccdad app: smoke: ok: loaded %q\n"`, `"ccdad smoke page mini"`, `"ccdad smoke page main"`,
-		`"ccdad smoke page reopened"`, `smokeFragment smokeCase = "fragment"`, `smokeErrorPage smokeCase = "errorpage"`} {
+		`"ccdad smoke page reopened"`, `smokeMoved smokeCase = "moved"`, `smokeFragment smokeCase = "fragment"`,
+		`smokeErrorPage smokeCase = "errorpage"`} {
 		if !strings.Contains(string(app), want) {
 			t.Errorf("internal/cli/app_smoke.go no longer has %s, which smoke-app-windows.sh matches", want)
+		}
+	}
+}
+
+// The Linux smoke serves the window the stub daemon `ccdad app --smoke` opens
+// the Windows window on, case by case, rather than a copy of its pages and
+// tokens: the copy had no test holding it to the original.
+func TestTheLinuxSmokeScriptServesTheAppsStub(t *testing.T) {
+	raw, err := os.ReadFile("smoke-desktop-linux.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(raw)
+	for _, want := range []string{
+		"for mode in main mini moved fragment errorpage; do",
+		`*) serve=$mode mini= want="ccdad smoke page reopened" ;;`,
+		`"$ccdad" app --smoke-serve="$serve" $mini >"$work/endpoint"`,
+		`grep -qxF "ccdad-desktop: smoke: ok: loaded \"$want\"" "$work/log"`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("smoke-desktop-linux.sh does not have %s", want)
+		}
+	}
+	// What the stub daemon owns, which the script must not say again.
+	for _, copied := range []string{"python3", "smokeHash", "app.js", "/v1/session", "0123456789abcdef", "fedcba9876543210", "ccdad: reopen"} {
+		if strings.Contains(script, copied) {
+			t.Errorf("smoke-desktop-linux.sh carries %q, which the stub daemon in internal/cli/app_smoke.go owns", copied)
+		}
+	}
+	app, err := os.ReadFile(filepath.Join("..", "internal", "cli", "app_smoke.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`smokeServeFlag = "smoke-serve"`, `smokePage smokeCase = "page"`, `smokeAppURLPath = "/smoke/app-url"`} {
+		if !strings.Contains(string(app), want) {
+			t.Errorf("internal/cli/app_smoke.go no longer has %s, which smoke-desktop-linux.sh relies on", want)
 		}
 	}
 }
