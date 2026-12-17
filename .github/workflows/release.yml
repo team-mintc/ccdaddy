@@ -1,5 +1,13 @@
-# Publish a release: six bare binaries, a sums file, a minisign signature over
-# that sums file, and a build-provenance attestation over all of them.
+# Publish a release: six bare binaries, the two Linux desktop tarballs, a sums
+# file, a minisign signature over that sums file, and a build-provenance
+# attestation over all of them.
+#
+# The macOS app is the one desktop asset not built here. Ccdad-<version>.dmg
+# is signed with a Developer ID and notarized on the maintainer's Mac, after
+# this workflow, and uploaded to the release it made. It is therefore not in
+# sha256sums.txt -- the notarization ticket is its integrity claim -- and the
+# publish job below uploads only what it built, so a re-run neither fails on
+# that asset nor replaces it.
 #
 # Three claims, and they are independent rather than layered. sha256sums.txt
 # says the bytes are intact; sha256sums.txt.minisig says those checksums were
@@ -82,9 +90,60 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/require-green-ci.sh "$GITHUB_SHA"
 
+  # The Linux window links GTK and WebKitGTK through cgo, so each architecture
+  # is built on a runner of that architecture, and opened there under a
+  # virtual X server before it is handed on: a tarball that does not open is
+  # not published. The same steps run on every commit in ci.yml's
+  # desktop-linux job; this is the build that ships.
+  desktop:
+    name: Build the Linux desktop window (${{ matrix.arch }})
+    needs: gate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      # Both or nothing: publish needs every leg, so a leg left running after
+      # another failed is spending minutes on a release that will not happen.
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop/linux/go.sum
+      - name: Install GTK, WebKitGTK and a virtual X server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
+      - name: Build the tarball
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          COMMIT: ${{ github.sha }}
+          ARCH: ${{ matrix.arch }}
+        run: scripts/build-desktop-linux.sh "$ARCH" "$RUNNER_TEMP/dist"
+      - name: Open it
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/smoke-desktop-linux.sh "$RUNNER_TEMP/dist/ccdad-desktop-linux-$ARCH.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/dist/ccdad-desktop-linux-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Build and publish
-    needs: gate
+    needs: [gate, desktop]
     runs-on: ubuntu-latest
     # All three are needed and all three fail late: id-token and attestations
     # for the keyless signature, contents for the release itself.
@@ -112,6 +171,18 @@ jobs:
         # plain run passed.
         run: go test -race ./...
 
+      # Into dist BEFORE the build: build-release.sh keeps the two tarballs
+      # through its sweep and hashes them into sha256sums.txt, so they are
+      # covered by the same signature and attestation as the binaries. Its
+      # REQUIRE_DESKTOP below refuses a dist without them, which is what a
+      # re-run after the artifacts expired would otherwise publish.
+      - name: Fetch the desktop tarballs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-linux-*
+          merge-multiple: true
+          path: dist
+
       # Go cross-compiles all six targets on one runner in about two minutes,
       # so there is no matrix here and therefore nothing for fail-fast to
       # apply to. Deliberately the same script a developer runs, so the asset
@@ -126,6 +197,7 @@ jobs:
         env:
           VERSION: ${{ needs.gate.outputs.version }}
           COMMIT: ${{ github.sha }}
+          REQUIRE_DESKTOP: 1
         run: scripts/build-release.sh
 
       # Between the build and the attestation, and both halves of that matter.
@@ -170,7 +242,9 @@ jobs:
       # `gh release create` errors on a tag that already has a release, so the
       # idempotent shape is create-if-missing followed by upload --clobber.
       # That is what makes a re-run of a failed publish a no-op rather than a
-      # second failure.
+      # second failure. --clobber replaces only the names in dist/, so an asset
+      # added to the release afterwards -- the signed Ccdad dmg -- survives a
+      # re-run untouched.
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

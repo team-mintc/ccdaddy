@@ -69,6 +69,9 @@ func parityCorpus() []parityCase {
 	files["LICENSE"] = []byte("license\n")
 	files["NOTICE"] = []byte("notice\n")
 	files["THIRD-PARTY-LICENSES.txt"] = []byte("notices\n")
+	for _, name := range desktopTarballs {
+		files[name] = []byte("pretend " + name + " bytes\n")
+	}
 	whole := string(sumsFor(files))
 
 	d := sha256.Sum256(files[parityAsset])
@@ -76,9 +79,9 @@ func parityCorpus() []parityCase {
 	row := hex64 + "  " + parityAsset
 
 	return []parityCase{
-		// A whole release, notice rows and all: they are inert under anchored
-		// matching in all three, which is the point of anchoring rather than
-		// counting lines.
+		// A whole release, notice and desktop tarball rows and all: they are
+		// inert under anchored matching in all three, which is the point of
+		// anchoring rather than counting lines.
 		{"a whole release", whole, true, hex64},
 		{"one row", row + "\n", true, hex64},
 		{"no trailing newline", row, true, hex64},
@@ -93,6 +96,9 @@ func parityCorpus() []parityCase {
 		{"65 digits", hex64 + "a  " + parityAsset + "\n", false, ""},
 		{"a prefixed line", "sha256:" + row + "\n", false, ""},
 		{"only a longer neighbour is listed", hex64 + "  " + parityAsset + ".exe\n", true, ""},
+		// The desktop tarball of the same platform ends with a different
+		// name and must never be taken for the binary.
+		{"only the desktop tarball is listed", hex64 + "  ccdad-desktop-linux-amd64.tar.gz\n", true, ""},
 		{"trailing text after the name", row + " extra\n", true, ""},
 		{"a well-formed line hides an unanchored one",
 			hex64 + "  ccdad-darwin-arm64\n" + "sha256:" + row + "\n", true, ""},

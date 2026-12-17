@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
 )
 
 func TestModesAreSeparateInstances(t *testing.T) {
@@ -108,5 +110,36 @@ func TestGaveUpErrorNamesTheProcessAndTheWayBack(t *testing.T) {
 		if !strings.Contains(msg, want) {
 			t.Errorf("%q does not mention %q", msg, want)
 		}
+	}
+}
+
+func TestSmokeLoadedTakesOnlyTheAppPage(t *testing.T) {
+	app, err := shellpolicy.CheckAppURL("http://127.0.0.1:4242/app/#t=smoke")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, message, title string
+		ok                   bool
+	}{
+		{"the app page", MessageSmoke + `["http://127.0.0.1:4242/app/#t=smoke","ccdad smoke page main"]`, "ccdad smoke page main", true},
+		{"an empty title still loaded", MessageSmoke + `["http://127.0.0.1:4242/app/",""]`, "", true},
+		{"the initial blank document", MessageSmoke + `["about:blank",""]`, "", false},
+		{"another origin", MessageSmoke + `["http://127.0.0.1:4243/app/","x"]`, "", false},
+		{"the drag message", MessageDrag, "", false},
+		{"no prefix", `["http://127.0.0.1:4242/app/","x"]`, "", false},
+		{"not JSON", MessageSmoke + `nope`, "", false},
+		{"one field", MessageSmoke + `["http://127.0.0.1:4242/app/"]`, "", false},
+	} {
+		title, ok := SmokeLoaded(app, c.message)
+		if ok != c.ok || title != c.title {
+			t.Errorf("%s: SmokeLoaded = %q, %v; want %q, %v", c.name, title, ok, c.title, c.ok)
+		}
+	}
+}
+
+func TestSmokeScriptPostsTheMessageTheWindowReads(t *testing.T) {
+	if !strings.Contains(SmokeScript, "'"+MessageSmoke+"'") || !strings.Contains(SmokeScript, "'load'") {
+		t.Errorf("SmokeScript does not post %q on the load event:\n%s", MessageSmoke, SmokeScript)
 	}
 }

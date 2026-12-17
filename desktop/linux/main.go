@@ -29,14 +29,8 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
 )
 
-const (
-	// smokeTimeout bounds a --smoke run. A page that never fires its load
-	// event is a failure, not a hang.
-	smokeTimeout = 30 * time.Second
-
-	// fetchTimeout bounds one `ccdad app-url`.
-	fetchTimeout = 15 * time.Second
-)
+// fetchTimeout bounds one `ccdad app-url`.
+const fetchTimeout = 15 * time.Second
 
 // windowSpec is everything the native window needs, decided before GTK starts.
 type windowSpec struct {

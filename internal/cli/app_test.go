@@ -22,6 +22,7 @@ func TestPlanApp(t *testing.T) {
 		name      string
 		goos      string
 		mini      bool
+		smoke     bool
 		desktopOn bool
 		found     string
 		want      appLaunch
@@ -47,9 +48,17 @@ func TestPlanApp(t *testing.T) {
 			want: appLaunch{kind: appRefuse}, reasonHas: "needs a desktop session"},
 		{name: "headless linux with the binary installed", goos: "linux", desktopOn: false, found: desktop,
 			want: appLaunch{kind: appRefuse}, reasonHas: "needs a desktop session"},
+		{name: "windows smoke opens the window", goos: "windows", smoke: true, desktopOn: true, want: appLaunch{kind: appWindow}},
+		{name: "windows mini smoke", goos: "windows", mini: true, smoke: true, desktopOn: true, want: appLaunch{kind: appWindow}},
+		{name: "headless windows smoke", goos: "windows", smoke: true, desktopOn: false,
+			want: appLaunch{kind: appRefuse}, reasonHas: "needs a desktop session"},
+		{name: "linux smoke names the linux check", goos: "linux", smoke: true, desktopOn: true, found: desktop,
+			want: appLaunch{kind: appRefuse}, reasonHas: "ccdad-desktop --smoke"},
+		{name: "macOS smoke opens nothing", goos: "darwin", smoke: true, desktopOn: true,
+			want: appLaunch{kind: appRefuse}, reasonHas: "checks the Windows window"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := planApp(c.goos, c.mini, c.desktopOn, "session 0 has no interactive desktop", lookPathFinds(c.found))
+			got := planApp(c.goos, c.mini, c.smoke, c.desktopOn, "session 0 has no interactive desktop", lookPathFinds(c.found))
 			if got.kind != c.want.kind || !reflect.DeepEqual(got.argv, c.want.argv) {
 				t.Errorf("planApp = %+v, want kind %d argv %q", got, c.want.kind, c.want.argv)
 			}

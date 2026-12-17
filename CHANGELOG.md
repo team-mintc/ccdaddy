@@ -157,6 +157,22 @@ must reference accounts by `uuid` or `alias`.
   refuses to open. It exits 4 with reason `app-bundle` and says to update the
   app instead. `ccdad uninstall` refuses that copy too, with exit 4, before
   it reads or deletes anything, and says to remove Ccdad.app instead.
+- **Releases carry the Linux desktop window.** Each release now also ships
+  `ccdad-desktop-linux-amd64.tar.gz` and `ccdad-desktop-linux-arm64.tar.gz`,
+  each built and opened under Xvfb on a runner of its own architecture before
+  it is published, and listed in `sha256sums.txt` beside the binaries, so the
+  same minisign signature and provenance attestation cover them. The macOS
+  app is not a release-workflow asset: its signed and notarized dmg is added
+  to the release afterwards and is left alone when the workflow re-runs.
+  Every commit's CI now also builds and opens the Linux window on both
+  architectures, runs CcdadKit's Swift tests and builds Ccdad.app, and opens
+  the Windows window, full and mini, on a stub page.
+- **`ccdad app --smoke` checks the Windows window.** A hidden flag for CI: it
+  opens the window on a stub page it serves itself, prints `ccdad app: smoke:
+  ok: loaded "<title>"` once the page's load event fires and exits, or fails
+  after 30 seconds; it shows no message box and keeps its console, and it
+  neither asks the daemon nor writes to the store. Elsewhere it exits 4 and
+  names the platform's own check.
 
 ### Changed
 

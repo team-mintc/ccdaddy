@@ -450,7 +450,7 @@ func runWindow(spec windowSpec, restore func([]shellpolicy.Rect) *shellpolicy.Po
 	}
 	curl := C.CString(spec.URL.String())
 	defer C.free(unsafe.Pointer(curl))
-	C.ccdad_show(curl, b2i(spec.Mini), b2i(spec.Smoke), C.int(smokeTimeout/time.Second), C.int(spec.Width), C.int(spec.Height), r, x, y)
+	C.ccdad_show(curl, b2i(spec.Mini), b2i(spec.Smoke), C.int(shellpolicy.SmokeTimeout/time.Second), C.int(spec.Width), C.int(spec.Height), r, x, y)
 	return result, nil
 }
 

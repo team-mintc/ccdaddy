@@ -13,9 +13,14 @@
 package window
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
 )
 
 // Options is one window.
@@ -36,6 +41,11 @@ type Options struct {
 	// OpenExternal opens a URL the window will not navigate to itself in the
 	// user's browser.
 	OpenExternal func(string) error
+	// Smoke, when set, makes this a smoke run: once the page's load event
+	// fires the window hands Smoke the page's title and closes, and a page
+	// that has not loaded within shellpolicy.SmokeTimeout is an error. A smoke run
+	// shows no message box and keeps its console, because CI is reading it.
+	Smoke func(title string)
 }
 
 // RuntimeDownloadURL is where Microsoft distributes the Evergreen WebView2
@@ -103,6 +113,37 @@ const DragScript = `(() => {
     window.chrome.webview.postMessage('` + MessageDrag + `');
   }, true);
 })();`
+
+// MessageSmoke prefixes what SmokeScript posts: the page's address and title
+// as a JSON array, after its load event.
+const MessageSmoke = "ccdad:smoke:"
+
+// SmokeScript runs in every document a smoke run loads. It reports from
+// inside the page, on the page's own load event, as the Linux window's smoke
+// does: the address matters as much as the title, because the control's
+// initial about:blank document fires a load event of its own.
+const SmokeScript = `addEventListener('load', () => {
+  window.chrome.webview.postMessage('` + MessageSmoke + `' + JSON.stringify([location.href, document.title]));
+});`
+
+// SmokeLoaded reads a message SmokeScript posted. It answers the page's title
+// when the message reports a load of an app page (shellpolicy.IsAppPage), and
+// false for anything else: another message, a malformed one, or a document
+// from elsewhere (about:blank included).
+func SmokeLoaded(app *url.URL, message string) (title string, ok bool) {
+	rest, found := strings.CutPrefix(message, MessageSmoke)
+	if !found {
+		return "", false
+	}
+	var fields []string
+	if json.Unmarshal([]byte(rest), &fields) != nil || len(fields) != 2 {
+		return "", false
+	}
+	if !shellpolicy.IsAppPage(app, fields[0]) {
+		return "", false
+	}
+	return fields[1], true
+}
 
 // ProcessFailure is which WebView2 process failed, as far as the window cares.
 type ProcessFailure int

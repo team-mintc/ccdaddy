@@ -71,9 +71,17 @@ type appLaunch struct {
 // The headless refusal comes first and holds everywhere: a machine with no
 // desktop session gets no window, by the same desktop.Enabled every desktop
 // surface asks.
-func planApp(goos string, mini, desktopOn bool, desktopReason string, lookPath func(string) (string, error)) appLaunch {
+//
+// A smoke run (--smoke) checks the window this binary opens itself, which is
+// the Windows one; elsewhere the window is another program with checks of
+// its own, and --smoke is refused rather than quietly opening a real one.
+func planApp(goos string, mini, smoke, desktopOn bool, desktopReason string, lookPath func(string) (string, error)) appLaunch {
 	if !desktopOn {
 		return appLaunch{kind: appRefuse, reason: "ccdad app needs a desktop session: desktop " + desktopReason}
+	}
+	if smoke && goos != "windows" {
+		return appLaunch{kind: appRefuse, reason: "ccdad app --" + smokeFlag + " checks the Windows window; on Linux run " +
+			linuxDesktopName + " --" + smokeFlag + ", and Ccdad.app on macOS is checked by its own tests"}
 	}
 	switch goos {
 	case "windows":
@@ -98,7 +106,7 @@ func planApp(goos string, mini, desktopOn bool, desktopReason string, lookPath f
 }
 
 func newAppCmd() *cobra.Command {
-	var mini bool
+	var mini, smoke bool
 	cmd := &cobra.Command{
 		Use:   "app",
 		Short: "Open the desktop app window",
@@ -110,10 +118,12 @@ func newAppCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			on, reason := appDesktopVerdict()
-			return runApp(cmd, planApp(runtime.GOOS, mini, on, reason, exec.LookPath), mini)
+			return runApp(cmd, planApp(runtime.GOOS, mini, smoke, on, reason, exec.LookPath), mini, smoke)
 		},
 	}
 	cmd.Flags().BoolVar(&mini, strings.TrimPrefix(miniFlag, "--"), false, "open the small always-on-top window")
+	cmd.Flags().BoolVar(&smoke, smokeFlag, false, "open the window on a stub page, report whether it loaded, and exit (Windows, for CI)")
+	_ = cmd.Flags().MarkHidden(smokeFlag)
 	return cmd
 }
 
@@ -128,9 +138,12 @@ func appDesktopVerdict() (bool, string) {
 	return desktop.Enabled(cfg.DesktopMode, os.Getenv, desktop.Probe)
 }
 
-func runApp(cmd *cobra.Command, plan appLaunch, mini bool) error {
+func runApp(cmd *cobra.Command, plan appLaunch, mini, smoke bool) error {
 	switch plan.kind {
 	case appWindow:
+		if smoke {
+			return runAppSmoke(cmd, mini, appwindow.Run)
+		}
 		return runAppWindow(cmd, mini)
 	case appOpen:
 		var stderr bytes.Buffer

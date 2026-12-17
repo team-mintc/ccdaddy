@@ -68,6 +68,7 @@ const (
 	cwUseDefault = 0x80000000
 
 	wmDestroy       = 0x0002
+	wmClose         = 0x0010
 	wmSetIcon       = 0x0080
 	wmMove          = 0x0003
 	wmSize          = 0x0005
@@ -85,6 +86,9 @@ const (
 
 	// reopenTimer is the SetTimer id of a reopen waiting out its backoff.
 	reopenTimer = 1
+	// smokeTimer is the SetTimer id that ends a smoke run whose page never
+	// loaded.
+	smokeTimer = 2
 
 	htCaption = 2
 
@@ -177,6 +181,11 @@ type app struct {
 	bounds rect
 
 	err error
+
+	// smokeLoaded and smokeTitle are a smoke run's verdict: the page's
+	// load event arrived, with this title.
+	smokeLoaded bool
+	smokeTitle  string
 }
 
 // phase is where the window is in its life. A WebView2 completion handler
@@ -210,7 +219,7 @@ var (
 // is usually started from a shortcut, with no console anyone will read.
 func Run(opts Options) error {
 	err := run(opts)
-	if err != nil {
+	if err != nil && opts.Smoke == nil {
 		messageBox(err.Error())
 	}
 	return err
@@ -243,8 +252,13 @@ func run(opts Options) error {
 	}
 	mutex, err := windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
-		focusExisting(opts.Mini)
 		_ = windows.CloseHandle(mutex)
+		if opts.Smoke != nil {
+			// Focusing the running window would report a page this run
+			// never loaded.
+			return fmt.Errorf("a %q window is already open; close it before a smoke run", Title(opts.Mini))
+		}
+		focusExisting(opts.Mini)
 		return nil
 	}
 	if err != nil {
@@ -288,8 +302,25 @@ func run(opts Options) error {
 		procDestroyWindow.Call(a.hwnd)
 		return err
 	}
+	if opts.Smoke != nil {
+		// Without the timer a page that never loads hangs the run instead of
+		// failing it.
+		if t, _, callErr := procSetTimer.Call(a.hwnd, smokeTimer, uintptr(shellpolicy.SmokeTimeout.Milliseconds()), 0); t == 0 {
+			procDestroyWindow.Call(a.hwnd)
+			return fmt.Errorf("starting the smoke timer failed: %v", callErr)
+		}
+	}
 	messageLoop()
-	return a.err
+	if a.err != nil {
+		return a.err
+	}
+	if opts.Smoke != nil {
+		if !a.smokeLoaded {
+			return errors.New("the window closed before the page finished loading")
+		}
+		opts.Smoke(a.smokeTitle)
+	}
+	return nil
 }
 
 // focusExisting brings the running window of this mode forward. The new
@@ -531,7 +562,9 @@ func (a *app) controllerCreated(hr uintptr, ctl *comObject) {
 		a.phase = phaseShown
 		procShowWindow.Call(a.hwnd, swShow)
 		procSetForegroundWindow.Call(a.hwnd)
-		detachOwnConsole()
+		if a.opts.Smoke == nil {
+			detachOwnConsole()
+		}
 	}
 }
 
@@ -567,11 +600,20 @@ func (a *app) configure() error {
 	if err := a.webview.addHandler(slotWVAddNavigationCompleted, newHandler(&a.pin, a.navigationCompleted)); err != nil {
 		return err
 	}
+	var scripts []string
 	if a.opts.Mini {
+		scripts = append(scripts, DragScript)
+	}
+	if a.opts.Smoke != nil {
+		scripts = append(scripts, SmokeScript)
+	}
+	if len(scripts) > 0 {
 		if err := a.webview.addHandler(slotWVAddWebMessageReceived, newHandler(&a.pin, a.messageReceived)); err != nil {
 			return err
 		}
-		script, err := windows.UTF16PtrFromString(DragScript)
+	}
+	for _, js := range scripts {
+		script, err := windows.UTF16PtrFromString(js)
 		if err != nil {
 			return err
 		}
@@ -729,16 +771,27 @@ func reopenFailed(d time.Duration, err error) {
 	fmt.Fprintf(os.Stderr, "ccdad: reopening the page failed, trying again in %v: %v\n", d, err)
 }
 
-// messageReceived handles what DragScript posts. The move loop is started by
-// a posted message rather than a sent one, so it runs from the message loop
-// and not inside WebView2's own callback.
+// messageReceived handles what DragScript and SmokeScript post. The move
+// loop, and a smoke run's close, are started by a posted message rather than
+// a sent one, so they run from the message loop and not inside WebView2's own
+// callback.
 func (a *app) messageReceived(_ uintptr, args *comObject) {
 	m, err := args.getString(slotMsgArgsTryGetWebMessageAsString)
-	if err != nil || m != MessageDrag {
+	if err != nil {
 		return
 	}
-	procReleaseCapture.Call()
-	procPostMessageW.Call(a.hwnd, wmNCLButtonDown, htCaption, 0)
+	if m == MessageDrag && a.opts.Mini {
+		procReleaseCapture.Call()
+		procPostMessageW.Call(a.hwnd, wmNCLButtonDown, htCaption, 0)
+		return
+	}
+	if a.opts.Smoke == nil || a.smokeLoaded {
+		return
+	}
+	if title, ok := SmokeLoaded(a.origin, m); ok {
+		a.smokeLoaded, a.smokeTitle = true, title
+		procPostMessageW.Call(a.hwnd, wmClose, 0, 0)
+	}
 }
 
 // processFailed applies the FailurePolicy to WebView2's ProcessFailed. The
@@ -875,6 +928,10 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 			if wParam == reopenTimer {
 				procKillTimer.Call(hwnd, reopenTimer)
 				a.fetchURL()
+				return 0
+			}
+			if wParam == smokeTimer && !a.smokeLoaded {
+				a.fail(fmt.Errorf("the page did not fire its load event within %s", shellpolicy.SmokeTimeout))
 				return 0
 			}
 		case wmReopened:

@@ -12,9 +12,8 @@
 #             launch argument (see macos/devapi).
 #
 # Environment:
-#   VERSION   version to stamp into ccdad and the app. Default:
-#             `git describe --tags --always --dirty` without its leading "v".
-#   COMMIT    commit to stamp. Default: `git rev-parse HEAD`.
+#   VERSION, COMMIT  the stamp for ccdad and the app; see
+#                    scripts/release-stamp.sh for the defaults.
 #
 # Identifiers (team, bundle-id prefix, App Group) come from macos/Local.xcconfig
 # when it exists; see macos/Local.xcconfig.example.
@@ -36,13 +35,9 @@ dist=$(CDPATH= cd -- "$dist" && pwd)
 work=$script_dir/build
 mkdir -p -- "$work"
 
-version=${VERSION:-$(git -C "$repo_root" describe --tags --always --dirty 2>/dev/null || true)}
-version=${version#v}
-commit=${COMMIT:-$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)}
-if [ -z "$version" ] || [ -z "$commit" ]; then
-	echo "macos/build.sh: cannot determine a version and commit to stamp; set VERSION and COMMIT" >&2
-	exit 1
-fi
+stamp_prog=macos/build.sh
+# shellcheck source=scripts/release-stamp.sh
+. "$repo_root/scripts/release-stamp.sh"
 
 # CFBundleShortVersionString must be numbers and dots. A tagged build is
 # exactly that; anything else (a describe with commits after the tag, a bare
@@ -55,8 +50,7 @@ build_number=$(git -C "$repo_root" rev-list --count HEAD 2>/dev/null || echo 1)
 
 # The same stamp scripts/build-release.sh writes, plus the install method:
 # this copy belongs to the app, and `ccdad update` refuses to replace it.
-stamp=github.com/team-mintc/ccdaddy/internal/buildinfo
-ldflags="-s -w -X ${stamp}.Version=${version} -X ${stamp}.Commit=${commit} -X ${stamp}.InstallMethod=app-bundle"
+ldflags="$stamp_ldflags -X ${stamp_pkg}.InstallMethod=app-bundle"
 
 echo "macos/build.sh: ccdad $version, universal" >&2
 for arch in amd64 arm64; do

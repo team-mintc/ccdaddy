@@ -1,20 +1,26 @@
 #!/usr/bin/env bash
 #
 # Build the six release assets plus sha256sums.txt into a distribution
-# directory. This is the single source of truth for asset names and for the
-# link-time version stamp: both installers, the sums file, the build-provenance
-# attestation subject and the post-release smoke test all compute from what
-# this script writes, so a wrong name or a missing stamp is wrong in four
-# places at once and is only discovered after a public tag exists.
+# directory. This is the single source of truth for the core asset names, and
+# it applies the link-time version stamp scripts/release-stamp.sh defines: both
+# installers, the sums file, the build-provenance attestation subject and the
+# post-release smoke test all compute from what this script writes, so a wrong
+# name or a missing stamp is wrong in four places at once and is only
+# discovered after a public tag exists.
 #
 # Usage:
 #   scripts/build-release.sh [dist-dir]     # default: <repo>/dist
 #
 # Environment:
-#   VERSION          version to stamp. Default: GITHUB_REF_NAME without its
-#                    leading "v", else `git describe --tags --always --dirty`.
-#   COMMIT           commit to stamp. Default: `git rev-parse HEAD`.
-#   GITHUB_REF_NAME  the tag Actions is building, e.g. v1.2.3.
+#   VERSION, COMMIT  the stamp; see scripts/release-stamp.sh for the defaults.
+#   REQUIRE_DESKTOP  when 1, refuse to write a sums file unless both desktop
+#                    tarballs are in the directory. The release job sets it.
+#
+# Only the six binaries and the notices are this script's. The Linux desktop
+# tarballs (ccdad-desktop-linux-<arch>.tar.gz, from scripts/build-desktop-linux.sh)
+# are built on runners of their own architecture and put into the same
+# directory BEFORE this runs; they are left alone by the sweep and hashed into
+# sha256sums.txt with everything else, so one signature covers the release.
 #
 # Two things this deliberately does not do:
 #
@@ -42,36 +48,9 @@ dist=${1:-$repo_root/dist}
 mkdir -p -- "$dist"
 dist=$(CDPATH= cd -- "$dist" && pwd)
 
-version=${VERSION:-}
-if [ -z "$version" ]; then
-	ref=${GITHUB_REF_NAME:-}
-	if [ -n "$ref" ]; then
-		version=$ref
-	else
-		version=$(git -C "$repo_root" describe --tags --always --dirty 2>/dev/null || true)
-	fi
-	version=${version#v}
-fi
-if [ -z "$version" ]; then
-	echo "build-release: cannot determine a version to stamp; set VERSION" >&2
-	exit 1
-fi
-
-# An unstamped Commit is not a cosmetic loss: buildinfo.String() falls through
-# to debug.ReadBuildInfo(), which reports the commit of whatever tree the
-# builder happened to be in. Fail rather than ship a binary that misreports
-# where it came from.
-commit=${COMMIT:-$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)}
-if [ -z "$commit" ]; then
-	echo "build-release: cannot determine a commit to stamp; set COMMIT" >&2
-	exit 1
-fi
-
-# The linker accepts an unmatched -X without a warning, so a wrong symbol path
-# here fails silently and the binary reports "dev". The package path must be
-# the full import path of internal/buildinfo, not main.
-stamp=github.com/team-mintc/ccdaddy/internal/buildinfo
-ldflags="-s -w -X ${stamp}.Version=${version} -X ${stamp}.Commit=${commit}"
+stamp_prog=build-release
+# shellcheck source=scripts/release-stamp.sh
+. "$script_dir/release-stamp.sh"
 
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
 
@@ -91,14 +70,39 @@ notices="LICENSE NOTICE THIRD-PARTY-LICENSES.txt"
 # list would otherwise be hashed into the sums file and then attested and
 # published, with nothing in the release that explains where it came from.
 #
+# Everything named ccdad-* is swept except the two desktop tarballs, by their
+# exact names: a tarball in the directory was put there on purpose by the job
+# that built it, which this script cannot rebuild, and sweeping it would
+# publish a release without it. Anything else that merely starts with
+# ccdad-desktop- (a partial download, a renamed copy) goes like any leftover.
+#
 # The signature is swept too even though this script never produces one: it is
 # written into this same directory by the release workflow, and a stale one left
 # beside a fresh sums file is worse than a missing one -- `gh release upload
 # dist/*` would publish a signature over checksums that no longer exist.
-rm -f -- "$dist"/ccdad-* "$dist"/sha256sums.txt "$dist"/sha256sums.txt.minisig
+desktop_tarballs="ccdad-desktop-linux-amd64.tar.gz ccdad-desktop-linux-arm64.tar.gz"
+for f in "$dist"/ccdad-*; do
+	case " $desktop_tarballs " in
+	*" ${f##*/} "*) ;;
+	*) rm -f -- "$f" ;;
+	esac
+done
+rm -f -- "$dist"/sha256sums.txt "$dist"/sha256sums.txt.minisig
 for notice in $notices; do
 	rm -f -- "$dist/$notice"
 done
+
+# Before six builds, not after: a release re-run after the build artifacts
+# expired would otherwise publish a sums file that no longer covers the
+# tarballs already on the release.
+if [ "${REQUIRE_DESKTOP:-}" = 1 ]; then
+	for tarball in $desktop_tarballs; do
+		if [ ! -f "$dist/$tarball" ]; then
+			echo "build-release: $tarball is missing from $dist, and REQUIRE_DESKTOP=1" >&2
+			exit 1
+		fi
+	done
+fi
 
 failed=
 for target in $targets; do
@@ -111,7 +115,7 @@ for target in $targets; do
 	asset=ccdad-$goos-$goarch$ext
 	echo "build-release: $asset ($version)" >&2
 	if ! GOOS=$goos GOARCH=$goarch CGO_ENABLED=0 \
-		go build -trimpath -ldflags "$ldflags" -o "$dist/$asset" ./cmd/ccdad; then
+		go build -trimpath -ldflags "$stamp_ldflags" -o "$dist/$asset" ./cmd/ccdad; then
 		failed="$failed $target"
 	fi
 done
@@ -129,18 +133,27 @@ done
 # naming a binary nobody can download.
 cd -- "$dist"
 shopt -s nullglob
-assets=(ccdad-*)
+assets=(ccdad-darwin-* ccdad-linux-* ccdad-windows-*)
+desktop=()
+for tarball in $desktop_tarballs; do
+	if [ -f "$tarball" ]; then
+		desktop+=("$tarball")
+	fi
+done
 shopt -u nullglob
 if [ ${#assets[@]} -eq 0 ]; then
 	echo "build-release: no assets in $dist" >&2
 	exit 1
 fi
-# The binaries first, then the notices, so the file the installers parse opens
-# with the lines they are looking for. Both installers match their own asset
-# with an anchored per-line regex, so the extra lines are inert to them --
-# but the shape check they run first ("does this look like a checksum file")
-# would fail on a file that led with something else.
-sums_inputs=("${assets[@]}")
+# The binaries first, then the desktop tarballs, then the notices, so the file
+# the installers parse opens with the lines they are looking for. Both
+# installers match their own asset with an anchored per-line regex, so the
+# extra lines are inert to them -- but the shape check they run first ("does
+# this look like a checksum file") would fail on a file that led with
+# something else.
+# The +-expansion is for bash 3.2 (macOS), where an empty array under set -u
+# is an unbound variable.
+sums_inputs=("${assets[@]}" ${desktop[@]+"${desktop[@]}"})
 for notice in $notices; do
 	sums_inputs+=("$notice")
 done
@@ -150,7 +163,7 @@ else
 	shasum -a 256 -- "${sums_inputs[@]}" >sha256sums.txt
 fi
 
-echo "build-release: ${#assets[@]} asset(s), ${#sums_inputs[@]} sums line(s) in $dist" >&2
+echo "build-release: ${#assets[@]} binary asset(s), ${#desktop[@]} desktop tarball(s), ${#sums_inputs[@]} sums line(s) in $dist" >&2
 
 if [ -n "$failed" ]; then
 	echo "build-release: failed for:$failed" >&2

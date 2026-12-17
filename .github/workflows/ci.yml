@@ -1,6 +1,6 @@
 # The gate every commit passes before a tag can publish it.
 #
-# Four jobs, and each one exists because something in this repository is
+# Seven jobs, and each one exists because something in this repository is
 # otherwise compiled by nothing, run by nobody, or readable by no one outside
 # this machine:
 #
@@ -24,6 +24,26 @@
 #           so. The claude version is pinned: an unpinned install takes whatever
 #           is newest, and a warning added in any release would then fail the
 #           release gate on a commit that changed nothing.
+#   desktop-linux
+#           ccdad-desktop, the Linux window, on an amd64 and an arm64 runner:
+#           its own module's vet and race suite, the release tarball built by
+#           scripts/build-desktop-linux.sh, and that tarball opened under a
+#           virtual X server by scripts/smoke-desktop-linux.sh. It links GTK
+#           and WebKitGTK through cgo, so it builds only natively and the root
+#           module's ./... never reaches it.
+#   macos-app
+#           Ccdad.app: CcdadKit's `swift test` and macos/build.sh, the
+#           headless xcodebuild of the app and its widget, ad-hoc signed.
+#           Nothing in CI signs with a Developer ID or notarizes.
+#   windows-app
+#           the Windows window opened for real, full and mini, on a stub page
+#           (scripts/smoke-app-windows.sh). The WebView2 runtime is
+#           preinstalled on windows-latest, and no Windows machine is
+#           otherwise at hand.
+#
+# The three desktop jobs call scripts rather than scripts/ci.sh: each needs a
+# toolchain only one kind of machine has (GTK headers, Xcode, WebView2), and
+# `scripts/ci.sh all` is what every developer machine runs before a push.
 #
 # `cites` rides in the `check` job rather than taking a runner of its own: it is
 # a `git grep` and wants no toolchain, so a fourth job would spend a whole
@@ -210,3 +230,84 @@ jobs:
       - run: scripts/ci.sh plugin
         env:
           CCDAD_REQUIRE_CLAUDE: 1
+
+  desktop-linux:
+    name: desktop window (linux ${{ matrix.arch }})
+    # See the `pull_request:` note above: a same-repository pull request is
+    # already covered by its push run.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            desktop/linux/go.sum
+      - name: Install GTK, WebKitGTK and a virtual X server
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev xvfb
+      - name: Vet and test the desktop module
+        run: |
+          go -C desktop/linux vet ./...
+          CGO_ENABLED=1 go -C desktop/linux test -race -count=1 ./...
+      - name: Build the release tarball
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/build-desktop-linux.sh "$ARCH" "$RUNNER_TEMP/dist"
+      - name: Open it
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/smoke-desktop-linux.sh "$RUNNER_TEMP/dist/ccdad-desktop-linux-$ARCH.tar.gz"
+
+  macos-app:
+    name: macOS app
+    # See the `pull_request:` note above: a same-repository pull request is
+    # already covered by its push run.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test CcdadKit
+        run: swift test --package-path macos/CcdadKit
+      # build.sh also runs the bundled ccdad once, to prove the app-bundle
+      # stamp landed; it signs ad hoc, as the tree always does.
+      - name: Build Ccdad.app
+        run: macos/build.sh "$RUNNER_TEMP/dist"
+
+  windows-app:
+    name: Windows app window
+    # See the `pull_request:` note above: a same-repository pull request is
+    # already covered by its push run.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    # The window ends a smoke run on its own after 30 seconds; this is the
+    # backstop for a window that never gets that far.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: scripts/smoke-app-windows.sh

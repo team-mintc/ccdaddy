@@ -40,10 +40,20 @@ var releaseNotices = []string{
 	"THIRD-PARTY-LICENSES.txt",
 }
 
-// releaseFiles is everything build-release.sh puts in dist besides the sums
-// file itself.
+// desktopTarballs are the Linux desktop window's release assets. They are
+// built by scripts/build-desktop-linux.sh on a runner of each architecture
+// and put into dist before build-release.sh runs, which must keep them and
+// hash them with everything else.
+var desktopTarballs = []string{
+	"ccdad-desktop-linux-amd64.tar.gz",
+	"ccdad-desktop-linux-arm64.tar.gz",
+}
+
+// releaseFiles is everything in dist after build-release.sh besides the sums
+// file itself: its own output and the desktop tarballs buildRelease seeds.
 func releaseFiles() []string {
-	return append(slices.Clone(releaseAssets), releaseNotices...)
+	files := append(slices.Clone(releaseAssets), desktopTarballs...)
+	return append(files, releaseNotices...)
 }
 
 const (
@@ -60,7 +70,8 @@ var sumsLine = regexp.MustCompile(`^([0-9a-f]{64})  (\S+)$`)
 // buildRelease runs scripts/build-release.sh into a fresh directory and returns
 // it. The directory is pre-seeded with a stale asset and a stale sums file,
 // because a dist/ carried between runs is the normal case on a developer's
-// machine and on a re-run of a release job.
+// machine and on a re-run of a release job -- and with the desktop tarballs,
+// because that is how the release job hands them over.
 func buildRelease(t *testing.T) string {
 	t.Helper()
 	if testing.Short() {
@@ -83,6 +94,10 @@ func buildRelease(t *testing.T) string {
 		"ccdad-freebsd-amd64":    "a target this repository does not ship",
 		"sha256sums.txt":         "stale contents\n",
 		"sha256sums.txt.minisig": "a signature over an earlier run's sums file\n",
+		desktopTarballs[0]:       "pretend amd64 desktop tarball\n",
+		desktopTarballs[1]:       "pretend arm64 desktop tarball\n",
+		// Named like a tarball and not one: a leftover like any other.
+		desktopTarballs[0] + ".partial": "half a download\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dist, name), []byte(body), 0o644); err != nil {
 			t.Fatalf("seeding %s: %v", name, err)
@@ -162,10 +177,12 @@ func TestBuildReleaseSumsFileIsTheFormatTheInstallersParse(t *testing.T) {
 	// The binaries come FIRST in the file. Both installers run a shape check
 	// ("does this look like a checksum file at all") before their anchored
 	// per-asset match, and a file that opened with something else would be the
-	// kind of thing that passes here and fails on a user's machine.
-	for i, name := range releaseAssets {
+	// kind of thing that passes here and fails on a user's machine. The
+	// desktop tarballs follow them, and the notices close the file.
+	order := append(slices.Clone(releaseAssets), desktopTarballs...)
+	for i, name := range order {
 		if got := sumsLine.FindStringSubmatch(lines[i])[2]; got != name {
-			t.Errorf("sha256sums.txt line %d names %q, want %q — binaries before notices", i+1, got, name)
+			t.Errorf("sha256sums.txt line %d names %q, want %q — binaries, then desktop tarballs, then notices", i+1, got, name)
 		}
 	}
 
@@ -225,22 +242,31 @@ func TestBuildReleaseRefusesToBuildWithoutAStampToApply(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatalf("creating scripts dir: %v", err)
 	}
-	body, err := os.ReadFile("build-release.sh")
-	if err != nil {
-		t.Fatalf("reading build-release.sh: %v", err)
+	// release-stamp.sh too: the guards live there, sourced.
+	for _, name := range []string{"build-release.sh", "release-stamp.sh"} {
+		body, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatalf("reading %s: %v", name, err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "scripts", name), body, 0o755); err != nil {
+			t.Fatalf("writing %s: %v", name, err)
+		}
 	}
 	script := filepath.Join(root, "scripts", "build-release.sh")
-	if err := os.WriteFile(script, body, 0o755); err != nil {
-		t.Fatalf("writing %s: %v", script, err)
-	}
 
 	for _, tc := range []struct {
 		name    string
 		version string
+		env     []string
 		want    string
 	}{
-		{"no version", "", "cannot determine a version to stamp"},
-		{"no commit", stampedVersion, "cannot determine a commit to stamp"},
+		{"no version", "", nil, "cannot determine a version to stamp"},
+		{"no commit", stampedVersion, nil, "cannot determine a commit to stamp"},
+		// Actions sets GITHUB_REF_NAME on every run, and on a branch push it
+		// is the branch: "main" is not a version.
+		{"a branch name", "", []string{"GITHUB_REF_TYPE=branch", "GITHUB_REF_NAME=main"}, "cannot determine a version to stamp"},
+		// The tag is: it gets past the version guard and stops at the commit.
+		{"a tag", "", []string{"GITHUB_REF_TYPE=tag", "GITHUB_REF_NAME=v1.2.3"}, "cannot determine a commit to stamp"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("bash", script, t.TempDir())
@@ -249,7 +275,9 @@ func TestBuildReleaseRefusesToBuildWithoutAStampToApply(t *testing.T) {
 				"VERSION="+tc.version,
 				"COMMIT=",
 				"GITHUB_REF_NAME=",
+				"GITHUB_REF_TYPE=",
 			)
+			cmd.Env = append(cmd.Env, tc.env...)
 			out, err := cmd.CombinedOutput()
 			if err == nil {
 				t.Fatalf("build-release.sh exited 0 with nothing to stamp:\n%s", out)
@@ -361,5 +389,36 @@ func TestTheInstallersBetweenThemCoverEveryAsset(t *testing.T) {
 	slices.Sort(both)
 	if !slices.Equal(both, releaseAssets) {
 		t.Errorf("install.sh and install.ps1 between them resolve to %v, but the release ships %v", both, releaseAssets)
+	}
+}
+
+// The release job sets REQUIRE_DESKTOP=1, because the tarballs come from
+// other jobs and a re-run after their artifacts expired would otherwise
+// publish a sums file that no longer covers the tarballs already on the
+// release. The refusal comes before the six builds.
+func TestBuildReleaseRefusesADistWithoutTheDesktopTarballsWhenTheyAreRequired(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the release builds on ubuntu-latest")
+	}
+	script, err := filepath.Abs("build-release.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dist, desktopTarballs[0]), []byte("only one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", script, dist)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "VERSION="+stampedVersion, "COMMIT="+stampedCommit, "GITHUB_REF_NAME=", "REQUIRE_DESKTOP=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("build-release.sh exited 0 with %s missing:\n%s", desktopTarballs[1], out)
+	}
+	if !strings.Contains(string(out), desktopTarballs[1]+" is missing") {
+		t.Errorf("build-release.sh said:\n%s\nwant it to name the missing tarball", out)
+	}
+	if _, err := os.Stat(filepath.Join(dist, "ccdad-linux-amd64")); !os.IsNotExist(err) {
+		t.Errorf("build-release.sh built before refusing (stat err: %v)", err)
 	}
 }

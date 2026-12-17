@@ -70,18 +70,9 @@ dist=$(CDPATH= cd -- "$dist" && pwd)
 
 # The same stamp, from the same inputs, as scripts/build-release.sh, so the
 # window and the ccdad it ships beside report one version.
-version=${VERSION:-}
-if [ -z "$version" ]; then
-	version=${GITHUB_REF_NAME:-$(git -C "$repo_root" describe --tags --always --dirty 2>/dev/null || true)}
-	version=${version#v}
-fi
-if [ -z "$version" ]; then
-	echo "build-desktop-linux: cannot determine a version to stamp; set VERSION" >&2
-	exit 1
-fi
-commit=${COMMIT:-$(git -C "$repo_root" rev-parse HEAD 2>/dev/null || true)}
-stamp=github.com/team-mintc/ccdaddy/internal/buildinfo
-ldflags="-s -w -X ${stamp}.Version=${version} -X ${stamp}.Commit=${commit}"
+stamp_prog=build-desktop-linux
+# shellcheck source=scripts/release-stamp.sh
+. "$script_dir/release-stamp.sh"
 
 for pc in gtk+-3.0 webkit2gtk-4.1; do
 	if ! pkg-config --exists "$pc"; then
@@ -107,7 +98,7 @@ mkdir -p -- "$root/bin"
 (
 	cd -- "$repo_root/desktop/linux"
 	GOOS=linux GOARCH=$arch CGO_ENABLED=1 \
-		go build -trimpath -ldflags "$ldflags" -o "$root/bin/ccdad-desktop" .
+		go build -trimpath -ldflags "$stamp_ldflags" -o "$root/bin/ccdad-desktop" .
 )
 
 install -D -m 0644 "$repo_root/desktop/linux/ccdad.desktop" "$root/share/applications/ccdad.desktop"
