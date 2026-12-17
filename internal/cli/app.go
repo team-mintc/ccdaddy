@@ -124,7 +124,8 @@ func besideThenPath(exe func() (string, error), lookPath func(string) (string, e
 }
 
 func newAppCmd() *cobra.Command {
-	var mini, smoke bool
+	var mini bool
+	var smoke string
 	cmd := &cobra.Command{
 		Use:   "app",
 		Short: "Open the desktop app window",
@@ -135,12 +136,22 @@ func newAppCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			// Changed, not a non-empty value: --smoke= is a smoke run with no
+			// case, refused, never a real launch that CI cannot dismiss.
+			var kind smokeCase
+			if cmd.Flags().Changed(smokeFlag) {
+				var err error
+				if kind, err = parseSmokeCase(smoke); err != nil {
+					return err
+				}
+			}
 			on, reason := appDesktopVerdict()
-			return runApp(cmd, planApp(runtime.GOOS, mini, smoke, on, reason, besideThenPath(executablePath, exec.LookPath)), mini, smoke)
+			return runApp(cmd, planApp(runtime.GOOS, mini, kind != "", on, reason, besideThenPath(executablePath, exec.LookPath)), mini, kind)
 		},
 	}
 	cmd.Flags().BoolVar(&mini, strings.TrimPrefix(miniFlag, "--"), false, "open the small always-on-top window")
-	cmd.Flags().BoolVar(&smoke, smokeFlag, false, "open the window on a stub page, report whether it loaded, and exit (Windows, for CI)")
+	cmd.Flags().StringVar(&smoke, smokeFlag, "", "open the window on a stub page, report whether it loaded, and exit (Windows, for CI); =fragment or =errorpage runs a reopen case")
+	cmd.Flags().Lookup(smokeFlag).NoOptDefVal = string(smokePage)
 	_ = cmd.Flags().MarkHidden(smokeFlag)
 	return cmd
 }
@@ -156,11 +167,12 @@ func appDesktopVerdict() (bool, string) {
 	return desktop.Enabled(cfg.DesktopMode, os.Getenv, desktop.Probe)
 }
 
-func runApp(cmd *cobra.Command, plan appLaunch, mini, smoke bool) error {
+// runApp carries out plan. smoke is the smoke case, empty for a real launch.
+func runApp(cmd *cobra.Command, plan appLaunch, mini bool, smoke smokeCase) error {
 	switch plan.kind {
 	case appWindow:
-		if smoke {
-			return runAppSmoke(cmd, mini, appwindow.Run)
+		if smoke != "" {
+			return runAppSmoke(cmd, smoke, mini, appwindow.Run)
 		}
 		return runAppWindow(cmd, mini)
 	case appOpen:

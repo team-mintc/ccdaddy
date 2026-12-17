@@ -184,22 +184,27 @@ func TestCIWorkflowBuildsEveryDesktopShell(t *testing.T) {
 }
 
 // The smoke script checks the exact line `ccdad app --smoke` prints, for the
-// exact title the stub page carries per mode; the two are written in two
-// languages and only this holds them together.
+// exact title the stub page carries per case, and asks for the cases by the
+// names the flag takes; the two are written in two languages and only this
+// holds them together.
 func TestTheWindowsSmokeScriptReadsWhatTheAppPrints(t *testing.T) {
 	raw, err := os.ReadFile("smoke-app-windows.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := string(raw)
-	if !strings.Contains(script, `"ccdad app: smoke: ok: loaded \"ccdad smoke page $mode\""`) {
+	if !strings.Contains(script, `"ccdad app: smoke: ok: loaded \"ccdad smoke page $want\""`) {
 		t.Error("smoke-app-windows.sh does not look for the line ccdad app --smoke prints")
+	}
+	if !strings.Contains(script, "for mode in main mini fragment errorpage; do") || !strings.Contains(script, "flags=--smoke=$mode") {
+		t.Error("smoke-app-windows.sh does not run the reopen cases ccdad app --smoke=<case> offers")
 	}
 	app, err := os.ReadFile(filepath.Join("..", "internal", "cli", "app_smoke.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"ccdad app: smoke: ok: loaded %q\n"`, `"ccdad smoke page mini"`, `"ccdad smoke page main"`} {
+	for _, want := range []string{`"ccdad app: smoke: ok: loaded %q\n"`, `"ccdad smoke page mini"`, `"ccdad smoke page main"`,
+		`"ccdad smoke page reopened"`, `smokeFragment smokeCase = "fragment"`, `smokeErrorPage smokeCase = "errorpage"`} {
 		if !strings.Contains(string(app), want) {
 			t.Errorf("internal/cli/app_smoke.go no longer has %s, which smoke-app-windows.sh matches", want)
 		}

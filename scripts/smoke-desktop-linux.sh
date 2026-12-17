@@ -3,8 +3,10 @@
 # Open ccdad-desktop against a stub page under a virtual X server and check
 # that the page finished loading, for both the main and the mini window, and
 # that a page asking to be reopened is replaced by a fresh one: on a daemon
-# that moved, and on the same daemon, whose fresh URL differs from the page's
-# address only in its fragment.
+# that moved, on the same daemon, whose fresh URL differs from the page's
+# address only in its fragment, and on a daemon that came back on the same port
+# after a fresh URL failed to load, whose next URL differs only in its fragment
+# from the error page that failure left behind.
 #
 # Usage:
 #   scripts/smoke-desktop-linux.sh <ccdad-desktop binary or .tar.gz>
@@ -71,12 +73,21 @@ esac
 # A fresh URL that differs only in its fragment loads nothing by itself; the
 # page reaches the reopened title only if the script reloads itself on the new
 # token.
+#
+# A page asked for with gen=err is the same page, but until $work/back exists
+# every request for it is dropped without an answer (every one, as a web view
+# may retry such a request): the daemon was away when the window loaded it, so
+# the window shows its error page at that address. The stub `ccdad` creates
+# $work/back when it hands out the next URL, the same address with a new
+# token, and nothing on an error page reloads itself on a fragment.
 old_token=0123456789abcdef
+gone_token=00112233445566ff
 new_token=fedcba9876543210
 python3 -u -c '
-import http.server, socketserver, sys
+import http.server, os, socketserver, sys
 app_js = open(sys.argv[1], "rb").read()
 new_token = sys.argv[2]
+back = sys.argv[3]
 class Stub(http.server.BaseHTTPRequestHandler):
     def send(self, status, ctype, body):
         self.send_response(status)
@@ -101,7 +112,10 @@ class Stub(http.server.BaseHTTPRequestHandler):
                     " \"ccdad smoke page reopened\" : \"ccdad: reopen\";" % new_token).encode()
             self.send(200, "text/javascript", body)
             return
-        if "gen=frag" in self.path:
+        if "gen=err" in self.path and not os.path.exists(back):
+            self.close_connection = True
+            return
+        if "gen=frag" in self.path or "gen=err" in self.path:
             body = ("<!doctype html><html><head><meta charset=utf-8>"
                     "<script>var smokeHash = location.hash;</script>"
                     "<script src=\"app.js\" defer></script>"
@@ -130,7 +144,7 @@ class Server(socketserver.TCPServer):
 with Server(("127.0.0.1", 0), Stub) as s:
     print(s.server_address[1], flush=True)
     s.serve_forever()
-' "$app_js" "$new_token" >"$work/port" &
+' "$app_js" "$new_token" "$work/back" >"$work/port" &
 server_pid=$!
 for _ in $(seq 50); do
 	[ -s "$work/port" ] && break
@@ -152,6 +166,10 @@ dead=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 # failed to load, not only one that failed to fetch. With $work/fragment
 # present it is a daemon that kept running while the page's session ended:
 # every URL names the same page, and only the first carries the old token.
+# With $work/errorpage present it is that daemon going away and coming back on
+# its port: the first URL carries the old token, the second names a page the
+# daemon is not there to answer, and every later one the same page with the new
+# token.
 cat >"$work/bin/ccdad" <<SH
 #!/bin/sh
 [ "\$1" = app-url ] || exit 64
@@ -170,6 +188,17 @@ elif [ -f "$work/fragment" ]; then
 	0) echo "http://127.0.0.1:$port/app/?gen=frag#t=$old_token" ;;
 	*) echo "http://127.0.0.1:$port/app/?gen=frag#t=$new_token" ;;
 	esac
+elif [ -f "$work/errorpage" ]; then
+	n=\$(cat "$work/errorpage")
+	echo \$((n + 1)) >"$work/errorpage"
+	case \$n in
+	0) echo "http://127.0.0.1:$port/app/?gen=frag#t=$old_token" ;;
+	1) echo "http://127.0.0.1:$port/app/?gen=err#t=$gone_token" ;;
+	*)
+		: >"$work/back"
+		echo "http://127.0.0.1:$port/app/?gen=err#t=$new_token"
+		;;
+	esac
 elif [ "\$2" = --mini ]; then
 	echo "http://127.0.0.1:$port/app/?mode=mini#t=smoke"
 else
@@ -179,7 +208,7 @@ SH
 chmod +x "$work/bin/ccdad"
 
 failed=0
-for mode in main mini reopen fragment; do
+for mode in main mini reopen fragment errorpage; do
 	flags=--smoke
 	want="ccdad smoke page $mode"
 	case $mode in
@@ -191,6 +220,11 @@ for mode in main mini reopen fragment; do
 	fragment)
 		rm -f -- "$work/reopen"
 		echo 0 >"$work/fragment"
+		want="ccdad smoke page reopened"
+		;;
+	errorpage)
+		rm -f -- "$work/fragment"
+		echo 0 >"$work/errorpage"
 		want="ccdad smoke page reopened"
 		;;
 	esac

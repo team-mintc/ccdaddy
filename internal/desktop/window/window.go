@@ -127,9 +127,10 @@ const SmokeScript = `addEventListener('load', () => {
 });`
 
 // SmokeLoaded reads a message SmokeScript posted. It answers the page's title
-// when the message reports a load of an app page (shellpolicy.IsAppPage), and
-// false for anything else: another message, a malformed one, or a document
-// from elsewhere (about:blank included).
+// when the message reports a load that ends the smoke run
+// (shellpolicy.SmokeLoaded), and false for anything else: another message, a
+// malformed one, a document from elsewhere (about:blank included), or a page
+// asking to be reopened.
 func SmokeLoaded(app *url.URL, message string) (title string, ok bool) {
 	rest, found := strings.CutPrefix(message, MessageSmoke)
 	if !found {
@@ -139,7 +140,7 @@ func SmokeLoaded(app *url.URL, message string) (title string, ok bool) {
 	if json.Unmarshal([]byte(rest), &fields) != nil || len(fields) != 2 {
 		return "", false
 	}
-	if !shellpolicy.IsAppPage(app, fields[0]) {
+	if !shellpolicy.SmokeLoaded(app, fields[0], fields[1]) {
 		return "", false
 	}
 	return fields[1], true

@@ -44,6 +44,14 @@ must reference accounts by `uuid` or `alias`.
   Ccdad.app drops the `about:blank` detour it carried for the same case. The
   Linux desktop smoke checks it (`TestTheScriptReloadsOnAFreshToken` pins
   where it lives).
+- **The Windows desktop smoke now measures a reopen.** `ccdad app
+  --smoke=fragment` runs the web UI's own `app.js` through a fresh URL that
+  differs only in its token, so CI measures on WebView2 what was only
+  documented; `--smoke=errorpage` does the same from the error page a fresh
+  URL that failed to load leaves behind, a case the Linux smoke runs too. The
+  Windows window ended a smoke run on the page asking to be reopened rather
+  than its replacement; both shells now end one on the same rule
+  (`TestSmokeLoadedSkipsTheReplacedPage`).
 - **`ccdad doctor` names Claude Code's version again under the app-bundle
   layout.** From 2.1.347 the macOS installer puts the binary in
   `claude/versions/bundles/<version>@<hash>/claude.app/Contents/MacOS/` and

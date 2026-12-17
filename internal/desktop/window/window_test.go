@@ -126,6 +126,7 @@ func TestSmokeLoadedTakesOnlyTheAppPage(t *testing.T) {
 		{"an empty title still loaded", MessageSmoke + `["http://127.0.0.1:4242/app/",""]`, "", true},
 		{"the initial blank document", MessageSmoke + `["about:blank",""]`, "", false},
 		{"another origin", MessageSmoke + `["http://127.0.0.1:4243/app/","x"]`, "", false},
+		{"a page asking to be reopened", MessageSmoke + `["http://127.0.0.1:4242/app/","ccdad: reopen"]`, "", false},
 		{"the drag message", MessageDrag, "", false},
 		{"no prefix", `["http://127.0.0.1:4242/app/","x"]`, "", false},
 		{"not JSON", MessageSmoke + `nope`, "", false},

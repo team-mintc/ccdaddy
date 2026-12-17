@@ -306,7 +306,6 @@ import (
 	"unsafe"
 
 	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
-	"github.com/team-mintc/ccdaddy/internal/webui"
 )
 
 // GTK must be driven from the thread that initialised it, and that is the
@@ -358,13 +357,11 @@ func goDecide(uri *C.char, newWindow, userInitiated C.int) C.int {
 	return C.int(shellpolicy.Navigation(current.URL, C.GoString(uri), newWindow != 0, userInitiated != 0))
 }
 
-// goSmokeLoaded is whether a --smoke run is over: the app's own page fired its
-// load event, and it is not a page asking to be reopened, whose replacement
-// is the load that counts.
+// goSmokeLoaded is whether a --smoke run is over (shellpolicy.SmokeLoaded).
 //
 //export goSmokeLoaded
 func goSmokeLoaded(uri, title *C.char) C.int {
-	return b2i(shellpolicy.IsAppPage(current.URL, C.GoString(uri)) && C.GoString(title) != webui.ReopenTitle)
+	return b2i(shellpolicy.SmokeLoaded(current.URL, C.GoString(uri), C.GoString(title)))
 }
 
 //export goMonitor
