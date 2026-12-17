@@ -261,6 +261,11 @@ var scopedSessionAllowed = map[string]bool{
 	// config or codex's home.
 	"ccdad add codex": true,
 
+	// The tray reads the daemon's local API, whose discovery file lives under
+	// CCDAD_HOME, and writes nothing. Its menu acts only by starting `ccdad
+	// app`, which re-enters this tree with its own verdict.
+	"ccdad tray": true,
+
 	// runway reads the usage cache and the recorded series, both of which live
 	// under CCDAD_HOME. A session scopes Claude Code's credential and config
 	// homes and nothing else, so the fleet it measures is the same fleet from

@@ -37,19 +37,7 @@ func daemonOptions() daemon.Options {
 // daemon inherited is not a desktop.
 func localAPIStarter(getenv func(string) string, probe func() desktop.Input) func(func(string, ...any)) (daemon.LocalAPI, error) {
 	return func(logf func(string, ...any)) (daemon.LocalAPI, error) {
-		// An unreadable config file fails CLOSED here, unlike the dashboard's
-		// fall-back to defaults: a file that says desktop.mode = off and
-		// cannot be parsed for some other key must not open a port. The
-		// environment variable still outranks it, as it outranks the file.
-		mode := ""
-		cfg, cerr := config.Load()
-		if cerr != nil {
-			logf("the config file cannot be read (%v); the local API stays off unless %s says otherwise", cerr, desktop.EnvVar)
-			mode = string(desktop.ModeOff)
-		} else {
-			mode = cfg.DesktopMode
-		}
-		on, reason := desktop.Enabled(mode, getenv, probe)
+		on, reason := desktopVerdict(getenv, probe)
 		if !on {
 			logf("the local API is off: desktop %s", reason)
 			return nil, nil
@@ -61,6 +49,25 @@ func localAPIStarter(getenv func(string) string, probe func() desktop.Input) fun
 		}
 		return srv, nil
 	}
+}
+
+// desktopVerdict is the desktop decision a desktop process of this binary
+// makes about its own session: the daemon before it opens the local API, and
+// `ccdad tray` before it puts an icon up. Both ask it here, so the two cannot
+// read the same machine two ways.
+//
+// An unreadable config file fails CLOSED, unlike the dashboard's fall-back to
+// defaults: a file that says desktop.mode = off and cannot be parsed for some
+// other key must not open a port or draw an icon. The environment variable
+// still outranks it, as it outranks the file, and the reason names the file's
+// error either way.
+func desktopVerdict(getenv func(string) string, probe func() desktop.Input) (bool, string) {
+	cfg, cerr := config.Load()
+	if cerr != nil {
+		on, reason := desktop.Enabled(string(desktop.ModeOff), getenv, probe)
+		return on, fmt.Sprintf("%s (the config file cannot be read: %v)", reason, cerr)
+	}
+	return desktop.Enabled(cfg.DesktopMode, getenv, probe)
 }
 
 // viewDocument is what /v1/view serves: the document `ccdad status --json`

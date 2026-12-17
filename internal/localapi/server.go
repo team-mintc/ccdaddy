@@ -46,14 +46,17 @@ const (
 	// is dropped. A client that far behind reconnects and re-reads /v1/view,
 	// which is better than a stream that silently skips a switch.
 	subscriberBuffer = 32
-	// defaultHeartbeat keeps an idle stream's connection visibly alive, and
-	// lets a write to a client that went away fail within one interval.
-	defaultHeartbeat = 15 * time.Second
 	// shutdownGrace bounds the wait for in-flight responses on shutdown.
 	shutdownGrace = 5 * time.Second
 	// tokenBytes is 256 bits of token.
 	tokenBytes = 32
 )
+
+// DefaultHeartbeat keeps an idle stream's connection visibly alive, and lets
+// a write to a client that went away fail within one interval. It is
+// exported because a client needs it too: a stream silent for several of
+// these is a daemon that stopped answering, not a quiet one.
+const DefaultHeartbeat = 15 * time.Second
 
 // Config is what the daemon hands the server.
 type Config struct {
@@ -385,7 +388,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 
 	heartbeat := s.cfg.Heartbeat
 	if heartbeat <= 0 {
-		heartbeat = defaultHeartbeat
+		heartbeat = DefaultHeartbeat
 	}
 	// A write to a client that stopped reading blocks until this deadline,
 	// which is what bounds a stuck stream's goroutine.

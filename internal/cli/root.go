@@ -126,6 +126,7 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newCodexCmd())
 	root.AddCommand(newUninstallCmd())
 	root.AddCommand(newAppCmd())
+	root.AddCommand(newTrayCmd())
 	// Hidden, and registered on the root rather than under `daemon`: Spawn
 	// re-execs `ccdad <daemon.RunArg>` as a single argument.
 	root.AddCommand(newDaemonRunCmd())

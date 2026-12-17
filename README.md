@@ -279,6 +279,7 @@ Run `ccdad <command> --help` for exact flags and argument handling.
 | `ccdad mcp install` / `uninstall` | Register the MCP server with Claude Code |
 | `ccdad app [--mini]` | Open the desktop app window; `--mini` is a small always-on-top one |
 | `ccdad doctor` | Diagnose credentials, routing, configuration, and daemon health |
+| `ccdad tray` | Show the fleet in the notification area (Windows and Linux desktops) |
 | `ccdad update` | Install a verified release |
 | `ccdad uninstall` | Remove ccdad |
 
@@ -791,6 +792,23 @@ WebView2 runtime, which current Windows releases include; without it, the
 command names the Evergreen runtime download. On macOS the command opens
 `Ccdad.app`, and on Linux it runs `ccdad-desktop`, each installed separately.
 Without a desktop session the command opens nothing and explains why.
+
+`ccdad tray` is a client of this API for Windows and Linux desktops. Its icon
+shows `ok`, `switching` (for a few seconds after a switch), `warn` (the live
+account is at its threshold or out of rotation, there is no live account, or
+the daemon's tick loop just failed) or `error` (no daemon, or one that cannot
+be reached). The live account is Claude Code's, or on a machine with only
+Codex accounts the one Codex is served from. The tooltip names it and its
+binding window, and the menu has one row per account with the live one
+checked, then "Open ccdad" (`ccdad app`), "Open compact" (`ccdad app --mini`)
+and "Quit tray". Clicking the icon itself opens the window. It follows
+`/v1/events`, reconnects with backoff when the daemon restarts, and never
+starts a daemon itself. It exits with status 4 when the desktop is off. On
+Linux it needs a StatusNotifierItem host (KDE, most panels, or GNOME's
+AppIndicator extension); without one it says so and opens the window once
+instead. On Windows it is a console program like the rest of ccdad, so a
+startup entry should start it hidden. On macOS the menu bar belongs to
+Ccdad.app, and `ccdad tray` exits with status 4.
 
 ### Environment
 

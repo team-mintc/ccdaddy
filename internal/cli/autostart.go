@@ -103,6 +103,10 @@ import (
 //     called — and the tools that DO auto-start reach the hook through the
 //     command tree anyway, one fresh root per call, so listing the server buys
 //     nothing and spends an engine on a session that may never ask for one.
+//   - `tray`, which a login item starts at every logon and which only reads
+//     the local API. Whether an engine runs on this machine is the user's
+//     setting, not a side effect of an icon; a tray with no daemon says so
+//     itself and picks the daemon up when one starts.
 //
 // Bare `ccdad` is the one entry that is here and is NOT started by the hook.
 // That slot is a dashboard behind a TTY gate and a usage error otherwise, and

@@ -81,6 +81,19 @@ must reference accounts by `uuid` or `alias`.
   prefix, with `ccdad.desktop` and the hicolor icons, and
   `scripts/smoke-desktop-linux.sh` opens both windows under Xvfb against a
   stub page.
+- **`ccdad tray` puts the fleet in the notification area on Windows and
+  Linux.** The icon follows the state (`ok`, `switching`, `warn`, `error`),
+  the tooltip names the live account and its binding window, and the menu
+  lists every account with the live one checked, then "Open ccdad", "Open
+  compact" and "Quit tray". It reads the local API, verifying `api.json`
+  with the health proof before it sends the token, follows `/v1/events` and
+  reconnects with backoff. It is built into the same binary with no cgo: the
+  Windows icon is `Shell_NotifyIconW`, the Linux one a StatusNotifierItem with
+  a `com.canonical.dbusmenu` menu over the session bus. It exits with status
+  4 when the desktop is off, including when the config file cannot be read.
+  On a Linux desktop with no StatusNotifierItem host (stock GNOME) it opens
+  the window once instead. On macOS it exits with status 4 and names
+  Ccdad.app.
 
 ### Changed
 

@@ -25,6 +25,21 @@ func SSHSession(getenv func(string) string) bool {
 	return getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != ""
 }
 
+// SessionBusAddress is where the session bus is, in DBus address syntax:
+// DBUS_SESSION_BUS_ADDRESS when it is set, else unix:path=$XDG_RUNTIME_DIR/bus,
+// else "". It is the one spelling of that fallback, shared by Probe and by the
+// Linux tray, which must reach the bus Probe found without the dbus-launch
+// fallback some client libraries add.
+func SessionBusAddress(addr, runtimeDir string) string {
+	if a := strings.TrimSpace(addr); a != "" {
+		return a
+	}
+	if runtimeDir == "" {
+		return ""
+	}
+	return "unix:path=" + strings.TrimRight(runtimeDir, "/") + "/bus"
+}
+
 // busTarget is one (network, address) pair net.Dial understands.
 type busTarget struct {
 	network string
@@ -42,12 +57,7 @@ type busTarget struct {
 // handshake before the socket means anything (nonce-tcp:) are skipped: the
 // probe connects and hangs up, and must never launch anything.
 func sessionBusTargets(addr, runtimeDir string) []busTarget {
-	if strings.TrimSpace(addr) == "" {
-		if runtimeDir == "" {
-			return nil
-		}
-		return []busTarget{{"unix", strings.TrimRight(runtimeDir, "/") + "/bus"}}
-	}
+	addr = SessionBusAddress(addr, runtimeDir)
 	var out []busTarget
 	for _, entry := range strings.Split(addr, ";") {
 		transport, rest, ok := strings.Cut(strings.TrimSpace(entry), ":")
