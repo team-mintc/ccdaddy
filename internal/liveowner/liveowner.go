@@ -196,7 +196,7 @@ func Adopt(s *store.Store, live cclink.Blob, uuid string, rec Recorder) (store.A
 		// Already stored -- adopted on an earlier pass, or by another process.
 		return owner, Adopted
 	}
-	if !cclink.IssuedAfter(live, next) {
+	if !newerThanStored(owner, live, next) {
 		return owner, Owned
 	}
 	v, err := adoptInto(s, owner, live)
@@ -236,16 +236,16 @@ var adoptInto = func(s *store.Store, owner store.Account, live cclink.Blob) (Ver
 		if err != nil {
 			return err
 		}
-		switch {
-		case cclink.LoginIdentity(cur) == cclink.LoginIdentity(live):
-			return nil
-		case !cclink.IssuedAfter(live, cur):
-			v = Owned
-			return nil
-		}
 		a, ok := s.Get(owner.UUID)
 		if !ok {
 			return fmt.Errorf("%s left the store while its login was being adopted", owner.Label())
+		}
+		switch {
+		case cclink.LoginIdentity(cur) == cclink.LoginIdentity(live):
+			return nil
+		case !newerThanStored(a, live, cur):
+			v = Owned
+			return nil
 		}
 		adopted := cclink.Blob{}
 		for k, val := range cur {
@@ -260,6 +260,15 @@ var adoptInto = func(s *store.Store, owner store.Account, live cclink.Blob) (Ver
 		return s.Add(a, adopted)
 	})
 	return v, err
+}
+
+// newerThanStored reports whether live was issued after stored, owner's
+// stored login. A login owner's store has already replaced (Superseded) never
+// is, whatever the expiries say: two logins that carry no expiry each read as
+// issued after the other, and adopting a superseded one would put a spent
+// refresh token back over the stored grant.
+func newerThanStored(owner store.Account, live, stored cclink.Blob) bool {
+	return !owner.Superseded(cclink.LoginIdentity(live)) && cclink.IssuedAfter(live, stored)
 }
 
 // SetAdoptIntoForTest replaces the store write Adopt makes, until restore.
@@ -387,17 +396,19 @@ func (n Namer) NameKept(ctx context.Context, s *store.Store, now time.Time) (nam
 		// Asked afresh for each: an adoption a moment ago changed what the
 		// store holds.
 		id := cclink.LoginIdentity(k.Login)
-		known := false
-		if n.Known != nil {
-			_, known = n.Known(id)
-		}
-		switch _, ev := store.OwnerByEvidence(id, s.Accounts(), s.Credentials); {
-		case ev != store.NoEvidence:
+		if _, ev := store.OwnerByEvidence(id, s.Accounts(), s.Credentials); ev != store.NoEvidence {
 			settled = true
-		case !known && !k.Nameable(now):
-			// Left where it is, and not asked about: see above.
-		default:
-			_, v := n.Name(ctx, s, k.Login)
+		} else {
+			// One that cannot be asked about any more is named from what is
+			// known, or left where it is: see above. Known is consulted once,
+			// inside Name -- a caller's Known may spend a retry of a failed
+			// adoption (Pace.Known), and asking it first only to decide
+			// whether to ask spent the retry before the adoption it was for.
+			m := n
+			if !k.Nameable(now) {
+				m.Ask = nil
+			}
+			_, v := m.Name(ctx, s, k.Login)
 			named = named || v == Adopted || v == AdoptFailed
 			settled = v.Resolved()
 		}

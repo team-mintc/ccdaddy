@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/strategy"
 	"github.com/team-mintc/ccdaddy/internal/usage"
@@ -61,17 +62,19 @@ func TestTheLoginClaudeCodeLeftInTheFileIsNamedWithoutTheOracle(t *testing.T) {
 	e.Now = func() time.Time { return now }
 	for i := 0; i < 3; i++ {
 		tick(t, e)
-		now = now.Add(resolveMinInterval)
+		now = now.Add(liveowner.MinAskInterval)
 	}
 	if !holds(fileNow(t), "u-1-refreshed") {
 		t.Fatalf("the file still holds the pair Claude Code left behind:\n%s", fileNow(t))
 	}
 }
 
-// S-A. An unnamed login store never holds the plan, newer or not: the plan
-// runs as it did before the split repair existed, and its switch writes both
-// stores. Naming the login goes on through the oracle meanwhile.
-func TestAnUnnamedStoreNeverHoldsThePlan(t *testing.T) {
+// S-A, revised. An unnamed login store holds back no plan, but the plan's
+// switch writes BOTH stores, so it is not written over while the oracle may
+// still name it: a login in the file behind the item nobody has named may be
+// a managed account's only live grant. This test used to say the opposite --
+// that the switch goes ahead and writes over it.
+func TestAnUnnamedStoreHoldsThePlansWriteUntilItIsNamed(t *testing.T) {
 	isolateEngine(t)
 	seedAccount(t, "u-1", "org-1")
 	seedAccount(t, "u-2", "org-2")
@@ -82,8 +85,35 @@ func TestAnUnnamedStoreNeverHoldsThePlan(t *testing.T) {
 
 	e := engineFor(t, tokensAreFine, noFetch)
 	tick(t, e)
-	if got := activeOnDisk(t); got != "u-2" {
-		t.Fatalf("active = %q, want u-2: an unnamed login held the plan", got)
+	if got := activeOnDisk(t); got != "u-1" {
+		t.Fatalf("active = %q, want u-1: the switch wrote over a login the oracle may yet name", got)
+	}
+	if !holds(fileNow(t), "stranger") {
+		t.Fatalf("the unnamed login is gone from the file:\n%s", fileNow(t))
+	}
+}
+
+// Nor when it can never be named. A login whose access token has expired can
+// no longer be asked about, and a copy of it would not make writing over it
+// safe: whose it is -- and so which stored login its refresh spent -- is what
+// is not known, and the switch could be the install of that spent login. A
+// person decides it; `ccdad switch` keeps a copy and writes.
+func TestALoginNobodyCanNameAnyMoreIsLeftToAPerson(t *testing.T) {
+	isolateEngine(t)
+	seedAccount(t, "u-1", "org-1")
+	seedAccount(t, "u-2", "org-2")
+	writeLiveLoginRT(t, "RT-stranger", tickEpoch.Add(-time.Hour))
+	withItem(t, "u-1")
+	recordActive(t, "u-1")
+	splitReadings(t)
+
+	e := engineFor(t, tokensAreFine, noFetch)
+	tick(t, e)
+	if got := activeOnDisk(t); got != "u-1" {
+		t.Fatalf("active = %q, want u-1: an unattended switch wrote over a login nobody has named", got)
+	}
+	if !holds(fileNow(t), "stranger") {
+		t.Fatalf("the unnamed login is gone from the file:\n%s", fileNow(t))
 	}
 }
 

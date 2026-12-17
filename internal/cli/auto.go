@@ -14,6 +14,7 @@ import (
 
 	"github.com/team-mintc/ccdaddy/internal/credhome"
 	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/strategy"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
@@ -58,12 +59,12 @@ func newAutoCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			em := newAutoEmitter(cmd, asJSON)
-			s, err := store.Open()
-			if err != nil {
-				return err
-			}
+			// One pace for every pass: the continuous form names Claude
+			// Code's logins once a second, and the oracle behind the naming
+			// is held to one ask a minute however many passes there are.
+			n := autoNamer(em, &liveowner.Pace{})
 			if once {
-				code, err := autoPass(cmd.Context(), em, s)
+				code, err := autoPass(cmd.Context(), em, n)
 				if err != nil {
 					return err
 				}
@@ -88,7 +89,7 @@ func newAutoCmd() *cobra.Command {
 			// a minute over a Ctrl-C.
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
-			return runAutoLoop(ctx, em, s, autoTickInterval)
+			return runAutoLoop(ctx, em, n, autoTickInterval)
 		},
 	}
 	cmd.Flags().BoolVar(&once, "once", false, "run a single evaluation and exit")
@@ -122,7 +123,7 @@ func newAutoCmd() *cobra.Command {
 // already true of the singleton's release before the claim was added — a
 // failure to give the singleton back was being discarded silently, which is the
 // one error on this path a next invocation actually trips over.
-func runAutoLoop(ctx context.Context, em *autoEmitter, s *store.Store, interval time.Duration) (err error) {
+func runAutoLoop(ctx context.Context, em *autoEmitter, n liveowner.Namer, interval time.Duration) (err error) {
 	single, err := daemon.AcquireSingleton()
 	if errors.Is(err, daemon.ErrSingletonHeld) {
 		em.say("A ccdad daemon is already running the engine, so this would fight it for the cooldown.")
@@ -162,7 +163,7 @@ func runAutoLoop(ctx context.Context, em *autoEmitter, s *store.Store, interval 
 	loop := &daemon.Loop{
 		Interval: interval,
 		Tick: func(ctx context.Context) error {
-			_, perr := autoPass(ctx, em, s)
+			_, perr := autoPass(ctx, em, n)
 			if em.err != nil {
 				stop()
 				return em.err
@@ -186,8 +187,20 @@ func runAutoLoop(ctx context.Context, em *autoEmitter, s *store.Store, interval 
 // there is no exit to give it to — and reports through the event stream
 // instead, which is why the code is a return value rather than an error: an
 // error here would mean the pass failed, and "nothing to do" is not a failure.
-func autoPass(ctx context.Context, em *autoEmitter, s *store.Store) (ExitCode, error) {
-	ev, err := switcher.Evaluate(s, switcher.EvalOptions{})
+func autoPass(ctx context.Context, em *autoEmitter, n liveowner.Namer) (ExitCode, error) {
+	// Opened for each pass, as the daemon's tick opens it: an account added
+	// while the loop runs is one the pass ranks, and one the naming below
+	// knows is managed -- a store read once at the start would name its
+	// login nobody's here, and write over it.
+	s, err := store.Open()
+	if err != nil {
+		return ExitFailure, err
+	}
+	// The logins ccdad kept before writing over them, named and adopted on
+	// every pass as the daemon's tick does -- first, so what it adopts is
+	// ranked, and so its notes come before the pass's outcome on the stream.
+	n.NameKept(ctx, s, time.Now())
+	ev, clear, err := autoEvaluate(ctx, s, n)
 	if err != nil {
 		return ExitFailure, err
 	}
@@ -230,11 +243,29 @@ func autoPass(ctx context.Context, em *autoEmitter, s *store.Store) (ExitCode, e
 	if ev.LiveKnown {
 		live = ev.Live.UUID
 	}
-	res, err := switcher.Execute(s, switcher.Request{
-		Target: ev.Target, LiveUUID: live, Unattended: true,
-		Departure: ev.Plan.Departure,
-		Freshen:   freshenWith(ctx),
-	})
+	// Both stores as the plan saw them, as the daemon's switch passes them: on
+	// a split login the account the plan calls live is the one the repair
+	// would install, which need not be the store Claude Code reads first, so
+	// LiveUUID alone would call every such pass a race.
+	var expect *switcher.StoresAt
+	if ev.LoginKnown {
+		at := ev.Login.At()
+		expect = &at
+	}
+	// A login either store holds that nobody could name stands the swap down
+	// here rather than under Claude Code's locks: Execute would reach the
+	// same answer, after holding them for a keychain read, once a second.
+	res := switcher.Result{Outcome: switcher.Unattributed, Target: ev.Target,
+		Live: ev.Live, LiveKnown: ev.LiveKnown, LiveState: ev.LiveState}
+	if !clear.Unnamed {
+		res, err = switcher.Execute(s, switcher.Request{
+			Target: ev.Target, LiveUUID: live, Unattended: true,
+			Departure: ev.Plan.Departure,
+			Freshen:   freshenWith(ctx),
+			Cleared:   clear.Cleared,
+			Expect:    expect,
+		})
+	}
 	if len(res.UnknownKeys) > 0 && (res.Outcome == switcher.Switched || err != nil) {
 		em.notice("unrecognized keys in the credentials file are being preserved unchanged: %s",
 			strings.Join(res.UnknownKeys, ", "))
@@ -295,11 +326,13 @@ func autoPass(ctx context.Context, em *autoEmitter, s *store.Store) (ExitCode, e
 		// know -- a correct, deliberate stand-down reported to cron as a bug in
 		// the tool.
 		em.unchanged(res, "unattributed")
-		em.say("Not switching: the credentials file holds a login this store cannot name.")
-		em.say("Overwriting it could re-present a superseded grant and take that account down. " +
-			"Claude Code rotates a login's refresh token on every refresh and ccdad matches on that " +
-			"token, so a managed account stops being recognisable the moment it refreshes; " +
-			"`ccdad add claude` re-registers one whose token has moved on.")
+		em.say("Not switching: a Claude Code login store holds a login this store cannot name, " +
+			"and the profile endpoint could not say whose it is.")
+		em.say("Overwriting it could throw away a managed account's only live grant. Claude Code " +
+			"rotates a login's refresh token on every refresh and ccdad matches on that token, so a " +
+			"managed account stops being recognisable the moment it refreshes. The endpoint is asked " +
+			"again once a minute; if it never can be -- the login's access token has expired -- " +
+			"`ccdad switch` keeps a copy of it and writes.")
 		return ExitBlocked, nil
 	case switcher.Unreadable:
 		// Same family, different remedy: that one waits for an identity, this
@@ -350,6 +383,39 @@ func autoPass(ctx context.Context, em *autoEmitter, s *store.Store) (ExitCode, e
 		em.say("Removed %s's API key from Claude Code's config.", res.ClearedKeyOwner.Label())
 	}
 	return ExitOK, nil
+}
+
+// autoNamer is `ccdad auto`'s liveowner.Namer: the daemon's naming, through
+// the same code, held to the same pace (liveowner.Pace) -- the continuous form
+// is the daemon's engine with nothing detached, and a login nobody can name
+// would otherwise cost one profile request per pass. What it establishes is
+// recorded where every process reads it, and said as a notice.
+func autoNamer(em *autoEmitter, pace *liveowner.Pace) liveowner.Namer {
+	rec := cliRecorder{logf: em.notice}
+	return liveowner.Namer{
+		Known: func(id string) (string, bool) { return pace.Known(rec.Record(), id, time.Now()) },
+		Ask:   pace.Ask(time.Now, liveowner.OwnerResolver(newProfileClient())),
+		Rec:   rec,
+	}
+}
+
+// autoEvaluate ranks the accounts, and names every login in Claude Code's
+// stores the ranking could not name (liveowner.Namer.Clear), as the daemon's
+// tick does on every pass. Unlike the daemon it does not wait a pass when the
+// naming adopted a managed account's newer login: it ranks once more, from
+// the stores as they are stored now, so `ccdad auto --once` decides on what
+// it found rather than on what it found before it took that in.
+func autoEvaluate(ctx context.Context, s *store.Store, n liveowner.Namer) (switcher.Evaluation, liveowner.Clearance, error) {
+	for pass := 0; ; pass++ {
+		ev, err := switcher.Evaluate(s, switcher.EvalOptions{})
+		if err != nil || !ev.LoginKnown {
+			return ev, liveowner.Clearance{}, err
+		}
+		clear := n.Clear(ctx, s, ev.Stores, ev.Login)
+		if !clear.Changed || pass > 0 {
+			return ev, clear, nil
+		}
+	}
 }
 
 func autoActionName(a strategy.Action) string {

@@ -57,7 +57,7 @@ func TestTheHoldOutlivesASecondRotationBeforeItIsNamed(t *testing.T) {
 
 	// Claude Code refreshes G1 into G2, into the same store, before G2 is named.
 	writeLiveLoginRT(t, "RT-u-1-g2", tickEpoch.Add(10*time.Hour))
-	now = now.Add(resolveMinInterval)
+	now = now.Add(liveowner.MinAskInterval)
 	fetches = 0
 	tick(t, e)
 	if _, err := e.accessToken(context.Background(), "u-1"); !errors.Is(err, store.ErrStoredLoginSpent) {
@@ -109,7 +109,7 @@ func TestARecordThatCouldNotBeWrittenStillHoldsAndIsWrittenLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeLiveLoginRT(t, "RT-u-1-g2", tickEpoch.Add(10*time.Hour))
-	now = now.Add(resolveMinInterval)
+	now = now.Add(liveowner.MinAskInterval)
 	tick(t, e)
 	st, err := store.LoadSpentRecord()
 	if err != nil {
@@ -187,7 +187,7 @@ func TestAnUnreadableRecordDoesNotHoldTheRepairOfTheNewestLogin(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		tick(t, e)
-		now = now.Add(resolveMinInterval)
+		now = now.Add(liveowner.MinAskInterval)
 	}
 	if secret, _ := kc.Secret(); !strings.Contains(secret, "RT-u-1-g2") {
 		t.Fatalf("the item still holds the spent G1 after three passes: %s\n%q", secret, log.lines)

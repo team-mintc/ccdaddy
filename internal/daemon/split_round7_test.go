@@ -59,7 +59,9 @@ func TestAFailedAdoptionRacingALaterStoredLoginHoldsNothing(t *testing.T) {
 
 // A HELD account is not a plan target: its stored login would be refused by
 // every path that installs it, so the engine picks the next candidate instead
-// of standing down every tick.
+// of standing down every tick. The plan's switch writes over the file, which
+// holds the held account's only live grant -- so that login is kept first,
+// and adopted from the copy once storing it works.
 func TestAHeldAccountIsNotAPlanTarget(t *testing.T) {
 	isolateEngine(t)
 	seedAccount(t, "u-1", "org-1")
@@ -74,10 +76,23 @@ func TestAHeldAccountIsNotAPlanTarget(t *testing.T) {
 
 	e := engineFor(t, tokensAreFine, noFetch)
 	failToStore(t, e, "u-2", blobExpiring("RT-u-2-newer", tickEpoch.Add(9*time.Hour)))
+	t.Cleanup(liveowner.SetAdoptIntoForTest(func(*store.Store, store.Account, cclink.Blob) (liveowner.Verdict, error) {
+		return liveowner.Unresolved, errors.New("locking the ccdad store: timed out")
+	}))
+	// The first pass retries the adoption, fails, and waits: what it decided
+	// from predates that. The second keeps the login and switches.
+	tick(t, e)
 	tick(t, e)
 
 	if got := activeOnDisk(t); got != "u-3" {
 		t.Fatalf("active = %q, want u-3: the held u-2 was planned for, or nothing moved", got)
+	}
+	kept, err := store.KeptLogins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(kept) != 1 || cclink.LoginIdentity(kept[0].Login) != "refresh:RT-u-2-newer" {
+		t.Fatalf("kept = %v, want u-2's newer login: the switch threw its only copy away", kept)
 	}
 }
 

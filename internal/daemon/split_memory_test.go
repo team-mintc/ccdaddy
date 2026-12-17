@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 )
 
 // The identity oracle's memory, and the line said once per login store, are
@@ -53,7 +54,7 @@ func TestALoginStillInAStoreIsNotAskedAboutOrDescribedAgain(t *testing.T) {
 	for i := 0; i < passes; i++ {
 		writeLiveLoginRT(t, fmt.Sprintf("RT-u-2-older-%d", i), tickEpoch.Add(time.Hour))
 		tick(t, e)
-		now = now.Add(resolveMinInterval)
+		now = now.Add(liveowner.MinAskInterval)
 	}
 
 	if len(asked) < passes/2 {
@@ -73,8 +74,8 @@ func TestALoginStillInAStoreIsNotAskedAboutOrDescribedAgain(t *testing.T) {
 	}
 	// And what is remembered is bounded by what can still matter: the two
 	// logins in the stores, and those a pass saw there within the grace -- one
-	// a pass, a pass a resolveMinInterval apart.
-	bound := 2 + int(loginMemoryGrace/resolveMinInterval)
+	// a pass, a pass a liveowner.MinAskInterval apart.
+	bound := 2 + int(loginMemoryGrace/liveowner.MinAskInterval)
 	if n := len(e.owners); n > bound {
 		t.Errorf("the oracle's memory holds %d logins after %d passes, want at most %d", n, passes, bound)
 	}

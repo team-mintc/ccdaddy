@@ -117,10 +117,10 @@ const (
 	// account is live is not known -- not even whether anything is logged in.
 	// Nothing was written. Appended, for the reason Contended and Stale are.
 	Unreadable
-	// Unattributed: the credentials file holds an OAuth login this store
-	// cannot name, and the caller did not establish that it is foreign. An
-	// unattended swap stands down rather than write over what may be a managed
-	// account mid-rotation. Unattended callers only.
+	// Unattributed: one of Claude Code's login stores holds an OAuth login
+	// this store cannot name, and the caller did not clear it
+	// (Request.Cleared). An unattended swap stands down rather than write over
+	// what may be a managed account mid-rotation. Unattended callers only.
 	Unattributed
 )
 
@@ -137,7 +137,7 @@ func (o Outcome) String() string {
 	case Stale:
 		return "that account's stored login is one Claude Code would refresh on sight, and refreshing it here did not succeed"
 	case Unattributed:
-		return "the credentials file holds a login this store cannot name, and overwriting it could take down an account mid-rotation"
+		return "a Claude Code login store holds a login this store cannot name, and overwriting it could take down an account mid-rotation"
 	case Unreadable:
 		return "this machine's login store cannot be read, so whether an account is live cannot be established"
 	case Switched:
@@ -195,23 +195,32 @@ type Request struct {
 	// install what is stored.
 	Freshen func(uuid string) (cclink.Blob, error)
 
-	// LiveForeign says the caller POSITIVELY established that the login in the
-	// credentials file belongs to no account this store manages -- it resolved
-	// the token's owner and the answer was somebody else.
+	// Cleared are the logins the caller POSITIVELY established hold no
+	// managed account's live grant, by cclink.LoginIdentity: it resolved each
+	// one's owner and the answer was somebody else (liveowner.Foreign), or an
+	// older generation of a managed account's login whose refresh token is
+	// already spent (liveowner.Owned). liveowner.Namer.Clear is what finds
+	// them.
 	//
-	// It is not "the file did not match a stored snapshot". That is the state
-	// a managed account is in the moment Claude Code rotates its refresh token,
-	// and an unattended swap that reads it as "nobody is live" installs over a
-	// running session. Only a caller that has RESOLVED the login may set this,
-	// and setting it without resolving reintroduces the loop by hand.
+	// An unattended write stands down on a store holding a login this store
+	// cannot name that is not among them -- in EITHER store, because the write
+	// replaces both. Claude Code falls back to the file behind the keychain
+	// item and writes its newer login there when its keychain write fails, so
+	// a file nobody has named can hold a managed account's only live grant as
+	// surely as the item can.
+	//
+	// It is not "the store did not match a stored snapshot". That is the state
+	// a managed account is in the moment Claude Code rotates its refresh
+	// token, and an unattended swap that reads it as "nobody is live" installs
+	// over a running session. Only a caller that has RESOLVED the login may
+	// list it, and listing it without resolving reintroduces the loop by hand.
 	//
 	// Attended callers do not need it: a human is watching, so an unnameable
 	// login is something to report rather than a reason to refuse.
 	//
-	// It is a finding about the file the caller READ, so it is checked against
-	// the file under the lock like LiveUUID is: a file that has become a
-	// managed account's since then is a race, not a foreign login.
-	LiveForeign bool
+	// It is a finding about the logins the caller READ, by identity, so a
+	// store that holds another login under the lock is not cleared by it.
+	Cleared []string
 
 	// Departure is what the engine's plan says this swap leaves behind --
 	// strategy.Plan.Departure -- and it is recorded with the cooldown once the
@@ -657,12 +666,13 @@ func Execute(s *store.Store, req Request) (Result, error) {
 		// against; the question left is whether that state is one an
 		// unattended swap may overwrite.
 		//
-		// It may not, unless the caller resolved the login and found it
-		// foreign. The equality above cannot stand in for this: an
-		// unattributable file gives observed == "" and a caller that could not
-		// attribute either passes LiveUUID == "", so the two agree and the
-		// guard waves through the one write that must never happen.
-		if req.Unattended && res.LiveState == LiveUnattributed && !req.LiveForeign {
+		// It may not while either store holds a login this store cannot name,
+		// unless the caller resolved that login and cleared it
+		// (Request.Cleared). The equality above cannot stand in for this: an
+		// unattributable lead store gives observed == "" and a caller that
+		// could not attribute either passes LiveUUID == "", so the two agree
+		// and the guard waves through the one write that must never happen.
+		if req.Unattended && res.Before.Unnamed(req.Cleared) {
 			res.Outcome = Unattributed
 			return nil, cclink.ErrNoChange
 		}

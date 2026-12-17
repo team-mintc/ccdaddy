@@ -48,7 +48,7 @@ func TestAnUnattendedExecuteProceedsOnALoginEstablishedAsForeign(t *testing.T) {
 		`"scopes":["user:inference","user:profile"]}}`)
 
 	res, err := Execute(openStore(t), Request{
-		Target: target, LiveUUID: "", Unattended: true, LiveForeign: true,
+		Target: target, LiveUUID: "", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -97,11 +97,11 @@ func TestAnAttendedExecuteProceedsThroughALoginItCannotName(t *testing.T) {
 	}
 }
 
-// The claim to be careful about: LiveForeign is the caller's finding about the
+// The claim to be careful about: Cleared is the caller's finding about the
 // file it read, so if the file changed underneath into a MANAGED account's
 // login, the finding no longer describes it and the swap stands down as a race
 // like any other.
-func TestLiveForeignDoesNotSurviveTheFileBecomingManaged(t *testing.T) {
+func TestAClearedLoginDoesNotSurviveTheFileBecomingManaged(t *testing.T) {
 	isolate(t)
 	seed(t, "u-1", "one@example.com")
 	target := seed(t, "u-2", "two@example.com")
@@ -109,7 +109,7 @@ func TestLiveForeignDoesNotSurviveTheFileBecomingManaged(t *testing.T) {
 	before := readLive(t)
 
 	res, err := Execute(openStore(t), Request{
-		Target: target, LiveUUID: "", Unattended: true, LiveForeign: true,
+		Target: target, LiveUUID: "", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -119,5 +119,58 @@ func TestLiveForeignDoesNotSurviveTheFileBecomingManaged(t *testing.T) {
 	}
 	if !bytes.Equal(before, readLive(t)) {
 		t.Fatal("a stale foreign finding let the swap write anyway")
+	}
+}
+
+// THE STORE BEHIND THE ITEM. The keychain item holds a managed account's
+// login, so the store Claude Code reads first names somebody; the file holds a
+// login nobody has named -- Claude Code's newer login, written there when its
+// keychain write failed. The write replaces both stores, so an unattended one
+// stands down on the file exactly as it would on the item.
+func TestAnUnattendedExecuteStandsDownOnAnUnnamedLoginBehindTheItem(t *testing.T) {
+	isolate(t)
+	seed(t, "u-1", "one@example.com")
+	target := seed(t, "u-2", "two@example.com")
+	kc := withItem(t, "u-1")
+	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-rotated","refreshToken":"RT-u-1-rotated",`+
+		`"scopes":["user:inference","user:profile"]}}`)
+	before := readLive(t)
+
+	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != Unattributed {
+		t.Fatalf("outcome = %v, want %v", res.Outcome, Unattributed)
+	}
+	if !bytes.Equal(before, readLive(t)) {
+		t.Fatalf("an unattended swap overwrote the unnamed login behind the item: %s", readLive(t))
+	}
+	if !itemHolds(t, kc, "u-1") {
+		t.Fatal("a stand-down wrote the keychain item")
+	}
+}
+
+// And the other half: the same file, cleared by a caller that named it, is
+// written over like any other store.
+func TestAnUnattendedExecuteWritesOverAClearedLoginBehindTheItem(t *testing.T) {
+	isolate(t)
+	seed(t, "u-1", "one@example.com")
+	target := seed(t, "u-2", "two@example.com")
+	kc := withItem(t, "u-1")
+	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-someone-else","refreshToken":"RT-unmanaged",`+
+		`"scopes":["user:inference","user:profile"]}}`)
+
+	res, err := Execute(openStore(t), Request{
+		Target: target, LiveUUID: "u-1", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Outcome != Switched {
+		t.Fatalf("outcome = %v, want %v", res.Outcome, Switched)
+	}
+	if !fileHolds(t, "u-2") || !itemHolds(t, kc, "u-2") {
+		t.Fatalf("the target is not in both stores: file %s", readLive(t))
 	}
 }

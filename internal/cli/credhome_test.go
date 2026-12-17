@@ -12,7 +12,6 @@ import (
 
 	"github.com/team-mintc/ccdaddy/internal/credhome"
 	"github.com/team-mintc/ccdaddy/internal/daemon"
-	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // foreignClaim describes a machine where a DIFFERENT ccdad store's engine holds
@@ -474,13 +473,9 @@ func TestAutoRunsUnguardedWhenTheClaimCannotBeTaken(t *testing.T) {
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	st, err := store.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err = runAutoLoop(ctx, newAutoEmitter(root, false), st, time.Millisecond)
+	err := runAutoLoopForTest(ctx, newAutoEmitter(root, false))
 
 	if code := CodeFor(err); code == ExitBlocked {
 		t.Fatalf("exit = %d (%v) — an unlockable credential home is a degraded mode, not a refusal:\n%s",

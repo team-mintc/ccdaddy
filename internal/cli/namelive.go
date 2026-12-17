@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -43,7 +42,9 @@ import (
 // case: no request, no line.
 func nameBeforeOverwrite(cmd *cobra.Command, s *store.Store) (*switcher.StoresAt, error) {
 	stderr := cmd.ErrOrStderr()
-	rec := cliRecorder{w: stderr}
+	rec := cliRecorder{logf: func(format string, a ...any) {
+		fmt.Fprintf(stderr, "note: "+format+"\n", a...)
+	}}
 	n := liveowner.Namer{
 		// The record is this process's memory of what the oracle said: a
 		// login it already named costs no request.
@@ -110,13 +111,11 @@ func askOnce(ask liveowner.Resolver) liveowner.Resolver {
 // a sub-second operation, as the daemon's is.
 const recordTimeout = 5 * time.Second
 
-// cliRecorder is a command's liveowner.Recorder: stderr, and the record every
-// process reads, written at once.
-type cliRecorder struct{ w io.Writer }
+// cliRecorder is a command's liveowner.Recorder: its notes, and the record
+// every process reads, written at once.
+type cliRecorder struct{ logf func(format string, a ...any) }
 
-func (r cliRecorder) Logf(format string, a ...any) {
-	fmt.Fprintf(r.w, "note: "+format+"\n", a...)
-}
+func (r cliRecorder) Logf(format string, a ...any) { r.logf(format, a...) }
 
 func (r cliRecorder) Record() store.OracleRecord { return store.LoadOracleRecord() }
 

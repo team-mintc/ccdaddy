@@ -50,6 +50,36 @@ must reference accounts by `uuid` or `alias`.
   it. `macos/build.sh` now unregisters the Xcode product it copies from, and
   `macos/build.sh --unregister` quits whatever runs from the apps it built and
   unregisters them, to be run before the checkout is deleted.
+- **An unattended switch no longer writes over a login nobody has named in
+  the credentials file behind the keychain item.** `ccdad auto` and the
+  daemon asked only the store Claude Code reads first whether it held a
+  login this store could not name, and the switch writes both. With the
+  keychain item on a managed account and the file on Claude Code's newer
+  login -- what it writes there when its keychain write fails -- the switch
+  threw away that account's only live grant. Both stores are asked now: a
+  login either one holds is named through the profile endpoint first, and a
+  switch waits until it is named
+  (`TestAnUnattendedExecuteStandsDownOnAnUnnamedLoginBehindTheItem`,
+  `TestATickDoesNotOverwriteAnUnnamedLoginBehindTheItem`,
+  `TestAutoOnceDoesNotOverwriteAnUnnamedLoginBehindTheItem`). It goes ahead
+  over a login named as nobody's here or as an older generation, and over a
+  managed account's newer login that could not be stored once a copy is
+  kept in `unnamed-logins/`, as `ccdad switch` keeps one
+  (`TestAHeldAccountIsNotAPlanTarget`). `ccdad auto` names and adopts logins
+  on every pass as the daemon does, through the same code and held to the
+  same pace of one profile request a minute
+  (`TestTheContinuousFormAsksTheProfileEndpointOnceAMinute`); it reads the
+  account list on every pass, so an account added while it runs is not
+  named nobody's here, and checks a split login against both stores as the
+  daemon does, instead of standing down on every pass that leaves one
+  (`TestAutoOnceLeavesASplitLoginFromTheAccountItRepairsTowards`).
+- **A kept login whose adoption failed is adopted when it is retried.** The
+  retry was spent deciding whether to ask, before the adoption it was for
+  (`TestAKeptLoginWhoseAdoptionFailedIsAdoptedOnItsRetry`).
+- **A login an account's store has replaced is never adopted back over it.**
+  Two logins that carry no expiry each read as issued after the other, so an
+  older generation could put its spent refresh token back over the stored
+  grant (`TestASupersededLoginIsNeverAdopted`).
 
 ## [0.32.0] — 2026-12-17
 

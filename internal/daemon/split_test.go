@@ -530,7 +530,7 @@ func TestAnOlderLoginIsNamedButNotAdopted(t *testing.T) {
 	if uuid, ok := e.ownerOf(cclink.LoginIdentity(older)); !ok || uuid != "u-1" {
 		t.Fatalf("the oracle's answer was not remembered: %q %v", uuid, ok)
 	}
-	e.nextResolveAt = time.Time{}
+	e.pace.Reset()
 	_, _ = e.resolveStore(context.Background(), s, older)
 	if asks != 1 {
 		t.Fatalf("the oracle was asked %d times about one login", asks)

@@ -99,7 +99,7 @@ func (e *Engine) repairSplit(ctx context.Context, s *store.Store, ev switcher.Ev
 // store that swings between two logins -- Claude Code writing the file when its
 // keychain write fails and the item when it does not -- so that neither the ask
 // nor the line repeats on every swing. Past it the login is forgotten; if it
-// comes back it costs one more ask, held to resolveMinInterval like any other,
+// comes back it costs one more ask, held to liveowner.MinAskInterval like any other,
 // and one more line.
 const loginMemoryGrace = 10 * time.Minute
 
@@ -181,7 +181,7 @@ func (e *Engine) ownerOf(id string) (string, bool) {
 // Calling that fine left a second account being spent with nothing reporting
 // it.
 //
-// So the login is named, one ask per login and no more than resolveMinInterval
+// So the login is named, one ask per login and no more than liveowner.MinAskInterval
 // apart, and then:
 //
 //   - a managed account's login NEWER than its stored one is adopted into the

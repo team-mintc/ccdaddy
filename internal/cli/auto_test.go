@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/daemon"
-	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/strategy"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
@@ -328,10 +328,6 @@ func TestTheContinuousFormKeepsEvaluatingAndReportsAnInterrupt(t *testing.T) {
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	s, err := store.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	// Two seconds against a one-millisecond interval, for an assertion that
 	// wants two evaluations. Measured on Linux under -race the old
@@ -340,7 +336,7 @@ func TestTheContinuousFormKeepsEvaluatingAndReportsAnInterrupt(t *testing.T) {
 	// under load, and nothing about this test needs the budget to be tight.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	err = runAutoLoop(ctx, newAutoEmitter(root, true), s, time.Millisecond)
+	err := runAutoLoopForTest(ctx, newAutoEmitter(root, true))
 
 	if code := CodeFor(err); code != ExitInterrupted {
 		t.Fatalf("exit = %d (%v), want %d", code, err, ExitInterrupted)
@@ -379,14 +375,10 @@ func TestTheContinuousFormDoesNotRepeatTheSameHumanLine(t *testing.T) {
 	var out, errOut bytes.Buffer
 	root.SetOut(&out)
 	root.SetErr(&errOut)
-	s, err := store.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	_ = runAutoLoop(ctx, newAutoEmitter(root, true), s, time.Millisecond)
+	_ = runAutoLoopForTest(ctx, newAutoEmitter(root, true))
 
 	if n := strings.Count(errOut.String(), "Staying put"); n != 1 {
 		t.Fatalf("printed %d identical lines:\n%s", n, errOut.String())
@@ -438,15 +430,11 @@ func TestTheContinuousFormStopsWhenTheStreamBreaks(t *testing.T) {
 	root.SetOut(deadWriter{})
 	var errOut bytes.Buffer
 	root.SetErr(&errOut)
-	s, err := store.Open()
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- runAutoLoop(ctx, newAutoEmitter(root, true), s, time.Millisecond) }()
+	go func() { done <- runAutoLoopForTest(ctx, newAutoEmitter(root, true)) }()
 
 	select {
 	case err := <-done:
@@ -641,4 +629,10 @@ func TestTheAutoStreamCarriesHoversOrder(t *testing.T) {
 			t.Errorf("mode = %v, want %v", ev["mode"], mode)
 		}
 	}
+}
+
+// runAutoLoopForTest is runAutoLoop at a millisecond's interval, with the
+// namer `ccdad auto` builds.
+func runAutoLoopForTest(ctx context.Context, em *autoEmitter) error {
+	return runAutoLoop(ctx, em, autoNamer(em, &liveowner.Pace{}), time.Millisecond)
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/usage"
 	"time"
@@ -258,7 +259,7 @@ func mustStore(t *testing.T) *store.Store {
 	return s
 }
 
-// THE ORACLE IS A NETWORK CALL ON A 1 Hz PATH. act() reaches resolveLive on
+// THE ORACLE IS A NETWORK CALL ON A 1 Hz PATH. act() reaches the oracle on
 // every tick that wants to switch while the live login cannot be named, and
 // only the LOG line was latched -- so the request behind it went out once a
 // second, carrying the live login's own bearer, for as long as the state
@@ -310,7 +311,7 @@ func TestTheIdentityOracleIsAskedAgainAfterTheInterval(t *testing.T) {
 	if asked != 1 {
 		t.Fatalf("the oracle was asked %d times before the interval, want 1", asked)
 	}
-	now = now.Add(resolveMinInterval + time.Second)
+	now = now.Add(liveowner.MinAskInterval + time.Second)
 	tick(t, e)
 	if asked != 2 {
 		t.Fatalf("the oracle was asked %d times after the interval passed, want 2", asked)

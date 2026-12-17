@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -199,6 +200,23 @@ func (v LoginView) Unresolved() bool {
 		return false
 	}
 	return !v.StoresDisagree()
+}
+
+// Unnamed reports a store holding a login this store cannot name
+// (LiveUnattributed) that is not among cleared, by LoginIdentity: a login an
+// unattended write may not go over (Request.Cleared). Both stores, the one
+// behind the item included -- the write replaces both.
+func (v LoginView) Unnamed(cleared []string) bool {
+	holders := []StoreHolder{v.File}
+	if v.HasItem {
+		holders = append(holders, v.Item)
+	}
+	for _, h := range holders {
+		if h.State == LiveUnattributed && !slices.Contains(cleared, h.ID) {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordBehind reports stores that agree on a named account while ccdad's

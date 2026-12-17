@@ -89,7 +89,7 @@ type Engine struct {
 	// and the one a test gets by default.
 	Freshen func(ctx context.Context, uuid string) (cclink.Blob, error)
 	// ResolveOwner names the account an access token belongs to, by asking the
-	// profile endpoint. It is the oracle resolveLive turns on, and the only
+	// profile endpoint. It is the oracle resolveStore turns on, and the only
 	// thing allowed to say a login is somebody else's: nothing on disk can tell
 	// a rotated managed account from an unmanaged one. Nil means every
 	// unnameable login reads as unresolved, which stands the swap down — the
@@ -218,10 +218,10 @@ type Engine struct {
 	// back.
 	saidUnattributed bool
 
-	// nextResolveAt is the earliest the identity oracle may be asked again. The
-	// stand-down it belongs to is reached at 1 Hz and the ask behind it is a
-	// network call carrying the live login's own bearer; see resolveMinInterval.
-	nextResolveAt time.Time
+	// pace holds the identity oracle to one ask per liveowner.MinAskInterval.
+	// The stand-down it belongs to is reached at 1 Hz and the ask behind it is
+	// a network call carrying the live login's own bearer.
+	pace liveowner.Pace
 
 	// src is the token source the seams above were taken from, kept only so
 	// AttachLog can reach its Log field -- it was discarded before, so the one
@@ -583,9 +583,11 @@ func (e *Engine) Tick(ctx context.Context) error {
 	case ev.LoginKnown && v.Unresolved():
 		// An unnamed store holds back no plan, no freeze and no refresh: the
 		// plan runs as it did before the split repair existed. What still
-		// holds is the older rule act and Execute keep -- nothing is installed
-		// over an unattributed LIVE login, the store Claude Code reads first,
-		// because that can revoke a running session. And in the tick whose
+		// holds is the rule act and Execute keep -- nothing is installed over
+		// a login either store holds that nobody has named and the oracle may
+		// yet name (liveowner.Namer.Clear), because the switch writes both
+		// stores and that login may be a managed account's only live grant.
+		// And in the tick whose
 		// identification NAMED a login the plan waits: it was ranked from
 		// stores as they were before one of them was named, so the next
 		// tick's evaluation decides. Skipping one tick is simpler than
@@ -805,19 +807,9 @@ func (e *Engine) act(ctx context.Context, s *store.Store, ev switcher.Evaluation
 	if ev.LiveKnown {
 		live = ev.Live.UUID
 	}
-	// A login the file cannot name is resolved BEFORE the swap, not read as
-	// "nobody is live". Claude Code rotating a managed account's refresh token
-	// leaves exactly this state, and the engine used to answer it by installing
-	// over the session that caused it.
-	//
-	// The oracle either repairs the store — the rotated pair goes back into its
-	// account's snapshot, and this tick continues with a baseline again — or it
-	// establishes that the login is somebody else's, which is a machine ccdad
-	// exists to move off. Anything else stands the swap down; Execute enforces
-	// that too, and this is where it is decided with a name attached.
 	// A store that could not be READ is not a store with nobody in it, and it is
-	// not an identity problem the oracle can solve either -- resolveLive would
-	// re-read the same store and fail the same way. The swap stands down here
+	// not an identity problem the oracle can solve either -- there is no login
+	// to ask it about. The swap stands down here
 	// rather than at the write, which is what stops the tick from failing on
 	// every one of its 1 Hz passes: on the machine this was found on that was
 	// 28,557 consecutive failures over eight hours, and the daemon spent its
@@ -835,30 +827,40 @@ func (e *Engine) act(ctx context.Context, s *store.Store, ev switcher.Evaluation
 	}
 	e.saidUnreadable = false
 
-	foreign := false
-	if ev.LiveState == switcher.LiveUnattributed {
-		owner, verdict := e.resolveLive(ctx, s)
-		switch verdict {
-		case liveowner.Adopted:
-			live = owner.UUID
-			if e.saidUnattributed {
-				e.saidUnattributed = false
-				e.logf("adopted the login Claude Code rotated for %s; it is live again by name", owner.Label())
-			}
-		case liveowner.Foreign:
-			foreign = true
-		default:
-			if !e.saidUnattributed {
-				e.saidUnattributed = true
-				e.logf("not switching: the credentials file holds a login this store cannot name and " +
-					"the profile endpoint could not say whose it is. Overwriting it could revoke an " +
-					"account mid-rotation, so nothing is written until it can be named")
-			}
-			return switcher.Result{Outcome: switcher.Unattributed, Target: ev.Target}, nil
-		}
-	} else {
-		e.saidUnattributed = false
+	// A login either store holds that this store cannot name is named BEFORE
+	// the swap, not read as "nobody is live". Claude Code rotating a managed
+	// account's refresh token leaves exactly this state -- in the item, or in
+	// the file behind it when its keychain write failed -- and the engine
+	// used to answer it by installing over the session that caused it, or
+	// over the only copy of that account's grant.
+	//
+	// The oracle either repairs the store -- the rotated pair goes back into
+	// its account's snapshot, and the next tick ranks with it -- or it
+	// establishes that the login holds no managed account's live grant, which
+	// a swap may write over. Anything else stands the swap down; Execute
+	// enforces that too (Request.Cleared), and this is where it is decided
+	// with a name attached.
+	var clear liveowner.Clearance
+	if ev.LoginKnown {
+		clear = e.namer().Clear(ctx, s, ev.Stores, ev.Login)
 	}
+	switch {
+	case clear.Unnamed:
+		if !e.saidUnattributed {
+			e.saidUnattributed = true
+			e.logf("not switching: a Claude Code login store holds a login this store cannot name and " +
+				"the profile endpoint could not say whose it is. Overwriting it could revoke an " +
+				"account mid-rotation, so nothing is written until it is named; the endpoint is " +
+				"asked again once a minute. If it never can be -- its access token has expired -- " +
+				"`ccdad switch` keeps a copy of it and writes")
+		}
+		return switcher.Result{Outcome: switcher.Unattributed, Target: ev.Target}, nil
+	case clear.Changed:
+		// A managed account's newer login was named -- adopted, or not
+		// stored. The plan was ranked without it, so the next tick decides.
+		return switcher.Result{Target: ev.Target}, nil
+	}
+	e.saidUnattributed = false
 	// Both stores as the plan saw them: the swap stands down if either moved
 	// before the locks were granted. On a split login this switch is also its
 	// repair, so it is a decision about both stores.
@@ -868,7 +870,7 @@ func (e *Engine) act(ctx context.Context, s *store.Store, ev switcher.Evaluation
 		expect = &at
 	}
 	return e.execute(ctx, s, switcher.Request{
-		Target: ev.Target, LiveUUID: live, LiveForeign: foreign,
+		Target: ev.Target, LiveUUID: live, Cleared: clear.Cleared,
 		Departure: ev.Plan.Departure, Expect: expect,
 	})
 }

@@ -575,7 +575,7 @@ func (rec record) apply(fresh *oauth.TokenResponse, now time.Time) (json.RawMess
 //
 // "" is an inference by elimination and not a resolved identity: a login this
 // store does not hold at all also answers "". Telling those apart needs the
-// identity oracle, which is the daemon's (resolveLive) and not this package's.
+// identity oracle, which is liveowner's and not this package's.
 // What this does rule out is the case a switch produces.
 //
 // It runs inside the store lock, and an account whose credential cannot be
@@ -649,7 +649,7 @@ func isLiveLogin(rec record, live cclink.Blob) bool {
 // misses a split login whose file side Claude Code rotated through its
 // fallback, and that is a spender ccdad cannot see. What bounds the hold is
 // the oracle: the daemon asks about an unnamed login on the tick it appears,
-// at most resolveMinInterval apart, and records the answer for every process.
+// at most liveowner.MinAskInterval apart, and records the answer for every process.
 func claudeCodeMayHold(st *store.Store, uuid string, rec record, stores cclink.LoginStores, oracle store.OracleRecord) (string, bool) {
 	for _, login := range stores.Logins() {
 		if _, ok := recordOf(login); !ok {
