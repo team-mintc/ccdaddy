@@ -7,6 +7,7 @@ import (
 
 	"github.com/team-mintc/ccdaddy/internal/daemon"
 	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 // This file is ONE definition of what the account list is: which columns exist
@@ -524,6 +525,34 @@ func StateLabel(s daemon.AccountState) string {
 	return string(s)
 }
 
+// StateRole is the emphasis one engine state is painted with, on every surface
+// that colours the STATE column: the terminal dashboard, the daemon screen and
+// the desktop screen. One map, so a state cannot be red in one window and grey
+// in another.
+//
+// Serving takes the active role because it answers the same question for the
+// Codex lane -- which account a session started now is billed to -- and the
+// word tells the two apart. Empty shares exhausted's: both are out of quota
+// and the word (and, in a terminal, the glyph) says which. Needs-relogin and
+// unsubscribed share quarantined's: each is held out until a person acts.
+//
+// The default arm is mandatory for StateLabel's reason: a newer daemon may
+// publish a state this binary has never heard of, and it is painted as one
+// this build could not place.
+func StateRole(s daemon.AccountState) theme.Role {
+	switch s {
+	case daemon.StateActive, daemon.StateServing:
+		return theme.RoleActive
+	case daemon.StateCandidate:
+		return theme.RoleCandidate
+	case daemon.StateExhausted, daemon.StateEmpty:
+		return theme.RoleExhausted
+	case daemon.StateQuarantined, daemon.StateNeedsRelogin, daemon.StateSubscriptionInactive:
+		return theme.RoleQuarantined
+	}
+	return theme.RoleMuted
+}
+
 // AutoLabel is whether the engine may rotate to this account. It is a rotation
 // policy and not a lock: an explicit `ccdad switch` still activates a disabled
 // account.
@@ -787,8 +816,8 @@ const (
 // on the page and would make "Active:" and the address it names read as one
 // word. A caller that wants the line back joins them.
 type SummaryLine struct {
-	Label string
-	Value string
+	Label string `json:"label"`
+	Value string `json:"value"`
 }
 
 // SummaryLines is who is live, what the engine is set to, and what it decided.

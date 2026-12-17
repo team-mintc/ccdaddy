@@ -3,8 +3,11 @@
 // It is a leaf on purpose. Package cli imports package tui to register a
 // command, so package tui can never import package cli, and a palette that
 // lived in either would be reachable from only one of them. Package view
-// imports nothing new: it stays colour-free, because internal/mcpsrv renders
-// the same strings into a stdio protocol where an SGR byte is corruption.
+// names roles (view.StateRole, Row.WindowRole) so every surface colours by one
+// rule, but it never renders one: it hands a role out as a value or as its
+// word (Role.Name), and never as a style. Its strings stay colour-free,
+// because internal/mcpsrv renders them into a stdio protocol where an SGR byte
+// is corruption.
 //
 // A palette stores color.Color and never lipgloss.Style. lipgloss.Style
 // carries a slice field and a func field, so it has no == and no test can
@@ -54,6 +57,37 @@ const (
 
 	numRoles
 )
+
+// roleWords are the roles as a surface that is not a terminal names them: the
+// desktop screen receives these words in its document and maps each to a
+// colour of its own palette, so it paints the same distinctions this package
+// paints in a terminal without a second copy of the rules that pick them.
+var roleWords = [numRoles]string{
+	RoleDefault:     "default",
+	RoleAccent:      "accent",
+	RoleActive:      "active",
+	RoleCandidate:   "candidate",
+	RoleExhausted:   "exhausted",
+	RoleQuarantined: "quarantined",
+	RoleMuted:       "muted",
+	RoleHeader:      "header",
+	RoleNotice:      "notice",
+	RoleGaugeCool:   "gauge-cool",
+	RoleGaugeOK:     "gauge-ok",
+	RoleGaugeWarn:   "gauge-warn",
+	RoleGaugeHigh:   "gauge-high",
+	RoleGaugeOver:   "gauge-over",
+	RoleGaugeEmpty:  "gauge-empty",
+}
+
+// Name is the role's word; see roleWords. A role outside the table is
+// "default", the role that carries no distinction.
+func (r Role) Name() string {
+	if r < 0 || r >= numRoles {
+		return roleWords[RoleDefault]
+	}
+	return roleWords[r]
+}
 
 // UtilizationRole maps a used percentage to five equal visual bands. Every
 // percentage remains printed as text; colour is emphasis, never the only copy

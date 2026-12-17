@@ -61,9 +61,9 @@ func serve(t *testing.T, doc string) *server {
 	t.Helper()
 	s := &server{}
 	srv, err := localapi.Start(localapi.Config{
-		View: func(context.Context) ([]byte, []string, error) {
+		View: func(context.Context) (localapi.View, error) {
 			s.views.Add(1)
-			return []byte(doc), nil, nil
+			return localapi.View{Status: json.RawMessage(doc)}, nil
 		},
 		Heartbeat: 20 * time.Millisecond,
 	})
@@ -302,7 +302,9 @@ func TestTheFixtureIsJSON(t *testing.T) {
 func TestAStreamThatGoesSilentEnds(t *testing.T) {
 	isolate(t)
 	srv, err := localapi.Start(localapi.Config{
-		View:      func(context.Context) ([]byte, []string, error) { return []byte(statusDoc), nil, nil },
+		View: func(context.Context) (localapi.View, error) {
+			return localapi.View{Status: json.RawMessage(statusDoc)}, nil
+		},
 		Heartbeat: time.Hour,
 	})
 	if err != nil {

@@ -34,8 +34,8 @@ func isolate(t *testing.T) string {
 
 const viewDoc = `{"schemaVersion":1,"accounts":[]}`
 
-func fixedView(context.Context) ([]byte, []string, error) {
-	return []byte(viewDoc), []string{"a notice"}, nil
+func fixedView(context.Context) (View, error) {
+	return View{Status: json.RawMessage(viewDoc), Notices: []string{"a notice"}}, nil
 }
 
 // running starts a server on a fresh store and serves it until the test ends.
@@ -98,7 +98,12 @@ func TestEveryRequestThatFailsAGuardIsRefused(t *testing.T) {
 		{name: "localhost suffix trick", host: "localhost.attacker.example:" + port, want: http.StatusForbidden},
 
 		{name: "cross-site origin", header: map[string][]string{"Origin": {"https://attacker.example"}}, want: http.StatusForbidden},
-		{name: "own address as origin is not admitted yet", header: map[string][]string{"Origin": {"http://127.0.0.1:" + port}}, want: http.StatusForbidden},
+		{name: "own origin is admitted", header: map[string][]string{"Authorization": {good}, "Origin": {"http://127.0.0.1:" + port}}, want: http.StatusOK},
+		{name: "own origin under the other name", header: map[string][]string{"Origin": {"http://localhost:" + port}}, want: http.StatusForbidden},
+		{name: "another loopback port", header: map[string][]string{"Origin": {"http://127.0.0.1:1"}}, want: http.StatusForbidden},
+		{name: "own origin over https", header: map[string][]string{"Origin": {"https://127.0.0.1:" + port}}, want: http.StatusForbidden},
+		{name: "own origin with a path", header: map[string][]string{"Origin": {"http://127.0.0.1:" + port + "/"}}, want: http.StatusForbidden},
+		{name: "own origin twice", header: map[string][]string{"Origin": {"http://127.0.0.1:" + port, "http://127.0.0.1:" + port}}, want: http.StatusForbidden},
 		{name: "opaque origin", header: map[string][]string{"Origin": {"null"}}, want: http.StatusForbidden},
 		{name: "empty origin", header: map[string][]string{"Origin": {""}}, want: http.StatusForbidden},
 
@@ -112,6 +117,19 @@ func TestEveryRequestThatFailsAGuardIsRefused(t *testing.T) {
 		{name: "token in the query string", path: "/v1/view?token=" + s.token, header: map[string][]string{}, want: http.StatusUnauthorized},
 
 		{name: "post", method: http.MethodPost, want: http.StatusMethodNotAllowed},
+		{name: "get a session", path: "/v1/session", want: http.StatusMethodNotAllowed},
+		{name: "session without a token", method: http.MethodPost, path: "/v1/session", header: map[string][]string{}, want: http.StatusUnauthorized},
+		{name: "session from another site", method: http.MethodPost, path: "/v1/session", header: map[string][]string{"Authorization": {good}, "Origin": {"https://attacker.example"}}, want: http.StatusForbidden},
+		{name: "session with a body", method: http.MethodPost, path: "/v1/session", body: "x", want: http.StatusRequestEntityTooLarge},
+		{name: "session minted", method: http.MethodPost, path: "/v1/session", want: http.StatusOK},
+		{name: "session minted by the screen", method: http.MethodPost, path: "/v1/session", header: map[string][]string{"Authorization": {good}, "Origin": {"http://127.0.0.1:" + port}}, want: http.StatusOK},
+		{name: "app needs no token", path: "/app/", header: map[string][]string{}, want: http.StatusOK},
+		{name: "app still checks the host", path: "/app/", host: "attacker.example:" + port, header: map[string][]string{}, want: http.StatusForbidden},
+		{name: "app still checks the origin", path: "/app/app.js", header: map[string][]string{"Origin": {"https://attacker.example"}}, want: http.StatusForbidden},
+		{name: "app is read-only", method: http.MethodPost, path: "/app/", header: map[string][]string{}, want: http.StatusMethodNotAllowed},
+		{name: "app file that is not there", path: "/app/nope.js", header: map[string][]string{}, want: http.StatusNotFound},
+		{name: "app cannot be walked out of", path: "/app/../v1/view", header: map[string][]string{}, want: http.StatusNotFound},
+		{name: "app without the slash is not the app", path: "/app", header: map[string][]string{}, want: http.StatusUnauthorized},
 		{name: "delete", method: http.MethodDelete, want: http.StatusMethodNotAllowed},
 		{name: "get with a body", body: "x", want: http.StatusRequestEntityTooLarge},
 		{name: "unknown path", path: "/v1/switch", want: http.StatusNotFound},
@@ -325,8 +343,8 @@ func TestReadDiscoveryRefusesAFileItCannotUse(t *testing.T) {
 
 func TestAViewThatFailsIsAServerError(t *testing.T) {
 	isolate(t)
-	s, _ := running(t, Config{View: func(context.Context) ([]byte, []string, error) {
-		return nil, nil, errors.New("the account store cannot be read")
+	s, _ := running(t, Config{View: func(context.Context) (View, error) {
+		return View{}, errors.New("the account store cannot be read")
 	}})
 	req, _ := http.NewRequest(http.MethodGet, s.url("/v1/view"), nil)
 	req.Header.Set("Authorization", "Bearer "+s.token)
@@ -588,13 +606,13 @@ func TestAViewQueuedAtShutdownIsRefusedNotEmpty(t *testing.T) {
 	isolate(t)
 	entered, release := make(chan struct{}), make(chan struct{})
 	var once bool
-	s, stop := running(t, Config{View: func(context.Context) ([]byte, []string, error) {
+	s, stop := running(t, Config{View: func(context.Context) (View, error) {
 		if !once {
 			once = true
 			close(entered)
 			<-release
 		}
-		return []byte(viewDoc), nil, nil
+		return View{Status: json.RawMessage(viewDoc)}, nil
 	}})
 	get := func() chan *http.Response {
 		out := make(chan *http.Response, 1)
@@ -613,7 +631,7 @@ func TestAViewQueuedAtShutdownIsRefusedNotEmpty(t *testing.T) {
 	first := get()
 	<-entered
 	second := get()
-	time.Sleep(100 * time.Millisecond) // let the second request queue on the view lock
+	time.Sleep(100 * time.Millisecond) // let the second request wait on the first's computation
 	stopped := make(chan error, 1)
 	go func() { stopped <- stop() }()
 	time.Sleep(100 * time.Millisecond)

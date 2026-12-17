@@ -41,8 +41,9 @@ must reference accounts by `uuid` or `alias`.
   recorded `api.json` is live; neither the recorded pid nor a 200 from the
   recorded port counts; the probe carries no token. Other requests need the
   bearer token. Every request needs a `Host` of
-  `127.0.0.1:<port>` or `localhost:<port>`, and no `Origin` header. The API
-  sends no CORS headers and has no write endpoints. An unreadable config file
+  `127.0.0.1:<port>` or `localhost:<port>`, and no `Origin` header other than
+  the daemon's own `http://127.0.0.1:<port>`. The API sends no CORS headers
+  and has no write endpoints. An unreadable config file
   keeps it off unless `CCDAD_DESKTOP` turns it on. A headless daemon opens no
   port and writes no file. `ccdad doctor` gains an informational `local-api`
   row, and its `permissions` row checks `api.json`.
@@ -94,6 +95,23 @@ must reference accounts by `uuid` or `alias`.
   On a Linux desktop with no StatusNotifierItem host (stock GNOME) it opens
   the window once instead. On macOS it exits with status 4 and names
   Ccdad.app.
+- **A desktop screen, and `ccdad app-url [--mini]` to open it.** The daemon's
+  local API serves an embedded page at `/app/` (plain HTML, CSS and script in
+  the binary; no network, no fonts) that the desktop shells show in their
+  windows: the summary lines, both lanes' accounts with each window's usage
+  and countdown, states, the hover order and the notices, worded exactly as
+  the terminal dashboard words them. `?mode=mini` is a compact layout for a
+  popover or a small window. `ccdad app-url` prints the page's address after
+  checking `/v1/health`, with the token in the URL fragment, and exits 5 when
+  no local API is running. The page trades the token once, through
+  `POST /v1/session`, for a session id it holds in memory and sends as
+  `Authorization: Session <id>`. The id opens only `GET /v1/view` and
+  `GET /v1/events`, and ends with the daemon, after eight idle hours or after
+  a day, ending any stream it opened; no cookie is set. The bearer token keeps
+  working for native clients. A page that cannot recover sets its title to
+  `ccdad: reopen`. The page is served under a Content-Security-Policy that
+  allows nothing but its own origin and no inline script. `/v1/view` gains a `screen` object, and
+  clients asking at the same moment now share one computation of it.
 
 ### Changed
 

@@ -1,0 +1,273 @@
+/* ccdad's desktop screen.
+ *
+ * The role colours are the terminal palette's (internal/theme/palette.go), so
+ * a state or a band reads the same in a terminal and in a window. The page
+ * receives role NAMES in its document (screen tone fields) and maps each to a
+ * custom property here; it never decides which role a value gets.
+ */
+
+:root {
+  color-scheme: light dark;
+  --ground: #f7f6f4;
+  --raised: #ffffff;
+  --ink: #1a1a1a;
+  --ink-2: #4c4c4c;
+  --ink-3: #6b6966;
+  --rule: #e3e0dc;
+  --rule-strong: #cfcac4;
+  --accent: #73493d;
+  --accent-wash: #f3e9e4;
+  --notice-ink: #36310f;
+  --notice-wash: #fbf5d9;
+  --notice-rule: #e8dc9c;
+  --track: #ebe8e4;
+
+  --tone-active: #134429;
+  --tone-candidate: #00237a;
+  --tone-exhausted: #5b0001;
+  --tone-quarantined: #6b410c;
+  --tone-muted: #4c4c4c;
+  --gauge-cool: #003f8c;
+  --gauge-ok: #08724a;
+  --gauge-warn: #835406;
+  --gauge-high: #a64700;
+  --gauge-over: #7d0e1e;
+
+  --font: system-ui, -apple-system, "Segoe UI", "Cantarell", "Ubuntu", "Noto Sans", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  --radius: 6px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #1b1a19;
+    --raised: #242321;
+    --ink: #ecebe9;
+    --ink-2: #c4c2bf;
+    --ink-3: #9b9894;
+    --rule: #33312e;
+    --rule-strong: #46433f;
+    --accent: #f09574;
+    --accent-wash: #3a2a23;
+    --notice-ink: #fff7bf;
+    --notice-wash: #2f2b17;
+    --notice-rule: #5a5022;
+    --track: #34322f;
+
+    --tone-active: #acfb8f;
+    --tone-candidate: #6ed5eb;
+    --tone-exhausted: #fdb5aa;
+    --tone-quarantined: #dacb19;
+    --tone-muted: #b5b3b0;
+    --gauge-cool: #7db7ff;
+    --gauge-ok: #3ae0a5;
+    --gauge-warn: #f3b818;
+    --gauge-high: #ffad66;
+    --gauge-over: #ff7469;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font: 13px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+
+::selection { background: var(--accent-wash); color: var(--ink); }
+
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 5px; border: 2px solid var(--ground); }
+::-webkit-scrollbar-track { background: transparent; }
+
+h1, h2, p, ol, ul, dl, dd { margin: 0; }
+ol, ul { padding: 0; }
+
+#app { padding: 18px 22px 22px; max-width: 1180px; margin: 0 auto; }
+
+/* Header ---------------------------------------------------------------- */
+
+.top {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.brand { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.daemon { color: var(--ink-2); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conn { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.conn[data-state="lost"] { color: var(--tone-quarantined); }
+
+/* Notices --------------------------------------------------------------- */
+
+.notices {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--notice-rule);
+  background: var(--notice-wash);
+  color: var(--notice-ink);
+  border-radius: var(--radius);
+  list-style: none;
+}
+.notices li + li { margin-top: 4px; }
+
+/* Summary --------------------------------------------------------------- */
+
+.summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  column-gap: 16px;
+  row-gap: 4px;
+  margin-top: 16px;
+}
+.summary dt { color: var(--ink-3); }
+.summary .name { font-weight: 600; }
+.summary .why { color: var(--ink-3); }
+
+/* Lanes ----------------------------------------------------------------- */
+
+.lane { margin-top: 26px; }
+.lane h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 650;
+  padding-bottom: 6px;
+}
+.lane h2 .count { color: var(--ink-3); font-weight: 400; }
+
+table { width: 100%; border-collapse: collapse; }
+th {
+  text-align: left;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  padding: 6px 10px 6px 0;
+  border-bottom: 1px solid var(--rule);
+  white-space: nowrap;
+}
+td {
+  padding: 9px 10px 9px 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+tr:last-child td { border-bottom: 0; }
+tr.marked td { background: var(--accent-wash); }
+tr.marked td:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+tr.marked td:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+tr.marked td:first-child, th:first-child, td:first-child { padding-left: 8px; }
+
+.ref { font-family: var(--mono); font-size: 12px; color: var(--ink-2); width: 3.5em; }
+.acct { min-width: 14em; }
+.acct .label { display: block; font-weight: 550; overflow-wrap: anywhere; }
+.acct .meta { display: block; color: var(--ink-3); font-size: 12px; }
+.badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  vertical-align: 1px;
+}
+
+.win { width: 9.5em; }
+.win .pct { font-weight: 600; }
+.win .reset { color: var(--ink-3); font-size: 12px; }
+.bar { height: 4px; margin: 4px 0 3px; background: var(--track); border-radius: 2px; overflow: hidden; max-width: 8em; }
+.bar > span { display: block; height: 100%; border-radius: 2px; background: currentColor; }
+
+.state { white-space: nowrap; font-weight: 550; }
+.age { color: var(--ink-3); white-space: nowrap; width: 4em; }
+.empty-lane { color: var(--ink-3); padding: 10px 8px; border-top: 1px solid var(--rule); }
+
+/* Role names, from the document. */
+[data-tone="active"] { color: var(--tone-active); }
+[data-tone="candidate"] { color: var(--tone-candidate); }
+[data-tone="exhausted"] { color: var(--tone-exhausted); }
+[data-tone="quarantined"] { color: var(--tone-quarantined); }
+[data-tone="muted"], [data-tone="default"] { color: var(--tone-muted); }
+[data-tone="gauge-cool"] { color: var(--gauge-cool); }
+[data-tone="gauge-ok"] { color: var(--gauge-ok); }
+[data-tone="gauge-warn"] { color: var(--gauge-warn); }
+[data-tone="gauge-high"] { color: var(--gauge-high); }
+[data-tone="gauge-over"] { color: var(--gauge-over); }
+
+/* Hover, notes ---------------------------------------------------------- */
+
+.hover { margin-top: 24px; border-top: 1px solid var(--rule); padding-top: 12px; }
+.hover summary { cursor: default; font-weight: 600; }
+.hover summary::marker { color: var(--ink-3); }
+.hover p { margin-top: 8px; color: var(--ink-2); max-width: 75ch; }
+.hover ol { margin-top: 8px; padding-left: 1.6em; color: var(--ink-2); }
+.hover li + li { margin-top: 3px; }
+
+.notes { margin-top: 18px; color: var(--ink-3); font-size: 12px; }
+.notes p + p { margin-top: 3px; }
+
+.state-message { padding: 28px 4px; color: var(--ink-2); max-width: 60ch; }
+.state-message strong { display: block; color: var(--ink); font-size: 14px; margin-bottom: 4px; }
+
+/* Narrow windows: the account table drops the columns a person can live
+   without before it wraps a window cell. */
+@media (max-width: 720px) {
+  #app { padding: 14px 14px 18px; }
+  .age, th.age-h, .ref, th.ref-h { display: none; }
+  tr.marked td:nth-child(2) { border-radius: var(--radius) 0 0 var(--radius); }
+  td:nth-child(2), th:nth-child(2) { padding-left: 8px; }
+  .acct { min-width: 10em; }
+}
+
+/* Mini ------------------------------------------------------------------ */
+
+html[data-mode="mini"] body { font-size: 12px; overflow: hidden; }
+html[data-mode="mini"] #app { padding: 10px 12px; max-width: none; }
+html[data-mode="mini"] .top { padding-bottom: 7px; gap: 8px; }
+html[data-mode="mini"] .brand { font-size: 13px; }
+html[data-mode="mini"] .daemon { font-size: 11.5px; }
+
+.mlane { margin-top: 9px; }
+.mlane-head { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.mlane-name { font-weight: 650; flex: none; }
+.mlane-who { color: var(--ink-2); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mlane .state { font-size: 11.5px; flex: none; }
+.mwin {
+  display: grid;
+  grid-template-columns: 4.2em 1fr 3.2em 4.4em;
+  align-items: center;
+  column-gap: 8px;
+  margin-top: 4px;
+}
+.mwin .h { color: var(--ink-3); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mwin .bar { margin: 0; max-width: none; height: 5px; }
+.mwin .pct { text-align: right; font-weight: 650; font-size: 13px; }
+.mwin .reset { color: var(--ink-3); font-size: 11px; text-align: right; white-space: nowrap; }
+.mfoot { margin-top: 9px; padding-top: 6px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 11px; display: flex; gap: 8px; }
+.mfoot .mnotice { color: var(--notice-ink); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-mode="mini"] .state-message { padding: 14px 0; }
+
+/* Window chrome for a shell without a title bar (the Linux mini window). */
+html.shell-chrome .top { cursor: move; user-select: none; -webkit-user-select: none; }
+.close {
+  font: inherit;
+  font-size: 11px;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 16px;
+  cursor: default;
+}
+.close:hover { color: var(--ink); border-color: var(--ink-3); }

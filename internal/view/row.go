@@ -178,6 +178,16 @@ func (r Row) AgeLabel(now time.Time) string {
 // StatusFlags is the suffix `ccdad status` prints after the age column. An
 // account may carry more than one flag, so they are joined in one suffix.
 func (r Row) StatusFlags() string {
+	flags := r.Flags()
+	if len(flags) == 0 {
+		return ""
+	}
+	return "  (" + strings.Join(flags, ", ") + ")"
+}
+
+// Flags are the words StatusFlags joins, for a surface that lays them out
+// itself.
+func (r Row) Flags() []string {
 	var flags []string
 	if r.Account.SubscriptionInactive() {
 		flags = append(flags, "subscription "+r.Account.SubscriptionStatus)
@@ -193,10 +203,7 @@ func (r Row) StatusFlags() string {
 	if r.Account.Elsewhere {
 		flags = append(flags, "another machine")
 	}
-	if len(flags) == 0 {
-		return ""
-	}
-	return "  (" + strings.Join(flags, ", ") + ")"
+	return flags
 }
 
 func (r Row) StatusLabel() string { return r.Account.Label() }

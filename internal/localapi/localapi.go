@@ -26,20 +26,30 @@
 //
 // # Defences
 //
-// Every request passes four checks before it is routed, in this order:
+// Every request passes these checks, in this order:
 //
 //  1. Host must be 127.0.0.1:<port> or localhost:<port>. A page that has
 //     rebound its own DNS name to 127.0.0.1 still sends its own name here, so
 //     this is what refuses DNS rebinding.
-//  2. A request carrying an Origin header is refused unless the origin is one
-//     the server serves itself (see dashboardOrigins; there are none yet). No
-//     CORS header is ever written, so a browser never lets another site read a
-//     response either.
-//  3. The Authorization header must carry the bearer token, compared in
-//     constant time.
-//  4. Only GET, with no request body.
+//  2. A request carrying an Origin header is refused unless the origin is the
+//     server's own, http://127.0.0.1:<port>, where the embedded screen runs
+//     (see dashboardOrigins). No CORS header is ever written, so a browser
+//     never lets another site read a response either.
+//  3. The route's credential: the bearer token in the Authorization header,
+//     compared in constant time; for /v1/view and /v1/events alternatively
+//     the embedded screen's session id, "Authorization: Session <id>" (see
+//     session.go, which also carries the CSRF reasoning); nothing for /v1/health and /app/.
+//  4. The route's one method -- POST for /v1/session, GET for the rest --
+//     with no request body.
 //
-// There are no write endpoints.
+// # The embedded screen
+//
+// /app/ serves internal/webui under a strict Content-Security-Policy. Shells
+// open it through `ccdad app-url`, with the token in the URL fragment, and
+// the page trades it for a session id at POST /v1/session.
+//
+// There are no write endpoints: minting a session changes nothing the daemon
+// does.
 package localapi
 
 import (

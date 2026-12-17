@@ -12,21 +12,9 @@ import (
 const unreadable = view.Unreadable
 
 // cellRole is one window cell's colour, and it is the whole of what replaced
-// the gauge.
-//
-// The band is read off the window's own utilization and never off a threshold:
-// a threshold is a line some policy chose, and the colour of a window with
-// nothing left in it must not depend on which policy is running or on an
-// invariant held one package away.
-func cellRole(r view.Row, n usage.WindowName) theme.Role {
-	pct, state := r.WindowPct(n)
-	switch state {
-	case view.WindowUnreadable, view.WindowAbsent:
-		return theme.RoleMuted
-	default:
-		return theme.UtilizationRole(pct)
-	}
-}
+// the gauge. The rule is view.Row.WindowRole's, which the desktop screen
+// paints by as well.
+func cellRole(r view.Row, n usage.WindowName) theme.Role { return r.WindowRole(n) }
 
 // stateCell is the emphasis on one state cell: the glyph in front of the word,
 // and the role that colours both. The WORD is view.StateLabel's, which is what
@@ -78,42 +66,34 @@ func cellRole(r view.Row, n usage.WindowName) theme.Role {
 // most useful thing on the page -- which the old shared "*" hid, because
 // agreement and a rendering coincidence looked identical.
 func stateCell(g Glyphs, s daemon.AccountState) (glyph string, role theme.Role) {
+	return stateGlyph(g, s), view.StateRole(s)
+}
+
+// stateGlyph is stateCell's glyph half. The role half is view.StateRole, which
+// the desktop screen colours by as well; the glyph vocabulary is this
+// package's alone. Serving takes the active glyph for the reason StateRole
+// gives it the active role, and needs-relogin and unsubscribed take the
+// quarantined one because a person has to act before either rotates again.
+func stateGlyph(g Glyphs, s daemon.AccountState) string {
 	switch s {
-	case daemon.StateActive:
-		return g.Active, theme.RoleActive
+	case daemon.StateActive, daemon.StateServing:
+		return g.Active
 	case daemon.StateCandidate:
-		return g.Candidate, theme.RoleCandidate
+		return g.Candidate
 	case daemon.StateExhausted:
-		return g.Exhausted, theme.RoleExhausted
+		return g.Exhausted
 	case daemon.StateEmpty:
-		return g.Empty, theme.RoleExhausted
-	case daemon.StateQuarantined:
-		return g.Quarantined, theme.RoleQuarantined
-	case daemon.StateServing:
-		// The codex proxy's account. It takes the ACTIVE glyph and the active
-		// role because it answers the same question for the other provider --
-		// "which account would a session started now be billed to" -- and the
-		// WORD is what tells the two apart, exactly as it does for empty and
-		// exhausted, which share a role for the same kind of reason.
-		return g.Active, theme.RoleActive
-	case daemon.StateNeedsRelogin:
-		// A dead grant is held out of rotation until a person runs a command,
-		// which is what quarantined means on the Claude side, so it is painted
-		// the same and the word carries the difference: a quarantine lapses on
-		// a timer and this one does not.
-		return g.Quarantined, theme.RoleQuarantined
-	case daemon.StateSubscriptionPending:
-		return g.Unknown, theme.RoleMuted
-	case daemon.StateSubscriptionInactive:
-		return g.Quarantined, theme.RoleQuarantined
+		return g.Empty
+	case daemon.StateQuarantined, daemon.StateNeedsRelogin, daemon.StateSubscriptionInactive:
+		return g.Quarantined
 	case daemon.StateDisabled:
-		return g.Disabled, theme.RoleMuted
-	case daemon.StateUnknown:
-		return g.Unknown, theme.RoleMuted
+		return g.Disabled
 	case "":
-		return "", theme.RoleMuted
+		return ""
 	}
-	return g.Unknown, theme.RoleMuted
+	// Unknown, subscription-pending, and every state this build has never
+	// heard of.
+	return g.Unknown
 }
 
 // accountCell truncates a label to width, head-preserving, ending in the page's

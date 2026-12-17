@@ -1,0 +1,247 @@
+{
+  "notices": [
+    "A stored login for spare@example.com is held back: it was spent by another process."
+  ],
+  "schemaVersion": 1,
+  "screen": {
+    "daemon": "Daemon:  running  pid 8123  up 2h05m",
+    "summary": [
+      {
+        "label": "Active (Claude): ",
+        "value": "work@example.com (work)"
+      },
+      {
+        "label": "Active (Codex): ",
+        "value": "cx@example.com"
+      },
+      {
+        "label": "Strategy: ",
+        "value": "hover  (an account is left at a limit, or for a five-hour account while the work rests in a short week; then five-hour accounts first, then the soonest weekly reset)"
+      },
+      {
+        "label": "Current:  ",
+        "value": "hover  (an account is left at a limit, or for a five-hour account while the work rests in a short week; then five-hour accounts first, then the soonest weekly reset)"
+      }
+    ],
+    "sections": [
+      {
+        "provider": "claude",
+        "header": "CLAUDE",
+        "columns": [
+          {
+            "name": "five_hour",
+            "header": "5H",
+            "ranked": true
+          },
+          {
+            "name": "seven_day",
+            "header": "7D",
+            "ranked": true
+          }
+        ],
+        "rows": [
+          {
+            "uuid": "d3b07384-d9a0-4f9b-9a2c-5f0c3a1e7b21",
+            "ref": "c1",
+            "label": "work@example.com (work)",
+            "type": "subscription",
+            "live": true,
+            "serving": false,
+            "state": "active",
+            "status": "active",
+            "tone": "active",
+            "auto": "yes",
+            "age": "4m",
+            "flags": "primary",
+            "windows": [
+              {
+                "name": "five_hour",
+                "header": "5H",
+                "cell": "87%",
+                "pct": 87,
+                "tone": "gauge-over",
+                "threshold": 80,
+                "reset": "1h22m",
+                "binding": true
+              },
+              {
+                "name": "seven_day",
+                "header": "7D",
+                "cell": "41%",
+                "pct": 41,
+                "tone": "gauge-warn",
+                "threshold": 80,
+                "reset": "2d4h"
+              }
+            ]
+          },
+          {
+            "uuid": "7f2e1b90-3c45-4a6d-9e08-b1d7c4a5f6e2",
+            "ref": "c2",
+            "label": "spare@example.com",
+            "type": "subscription",
+            "live": false,
+            "serving": false,
+            "state": "candidate",
+            "status": "candidate",
+            "tone": "candidate",
+            "auto": "yes",
+            "age": "6m",
+            "windows": [
+              {
+                "name": "five_hour",
+                "header": "5H",
+                "cell": "52%",
+                "pct": 52,
+                "tone": "gauge-warn",
+                "threshold": 80,
+                "reset": "4h11m",
+                "binding": true
+              },
+              {
+                "name": "seven_day",
+                "header": "7D",
+                "cell": "18%",
+                "pct": 18,
+                "tone": "gauge-cool",
+                "threshold": 80,
+                "reset": "4d5h"
+              }
+            ]
+          },
+          {
+            "uuid": "1c8f9a52-4e6b-4d18-8f77-2a9d5c0b6e34",
+            "ref": "c3",
+            "label": "research-team-shared@enterprise.example (research)",
+            "type": "subscription",
+            "live": false,
+            "serving": false,
+            "state": "exhausted",
+            "status": "exhausted",
+            "tone": "exhausted",
+            "auto": "yes",
+            "age": "2m",
+            "windows": [
+              {
+                "name": "five_hour",
+                "header": "5H",
+                "cell": "100%",
+                "pct": 100,
+                "tone": "gauge-over",
+                "threshold": 80,
+                "reset": "37m",
+                "binding": true
+              },
+              {
+                "name": "seven_day",
+                "header": "7D",
+                "cell": "96%",
+                "pct": 96,
+                "tone": "gauge-over",
+                "threshold": 80,
+                "reset": "19h00m"
+              }
+            ]
+          },
+          {
+            "uuid": "b6a4c2d0-8e15-4f37-a9c6-3d5b7e1f0a48",
+            "ref": "c4",
+            "label": "keyonly@example.com",
+            "type": "api-key",
+            "live": false,
+            "serving": false,
+            "state": "disabled",
+            "status": "disabled",
+            "tone": "muted",
+            "auto": "no",
+            "age": "?",
+            "flags": "disabled",
+            "windows": [
+              {
+                "name": "five_hour",
+                "header": "5H",
+                "cell": "?",
+                "tone": "muted",
+                "threshold": 80,
+                "reset": "?"
+              },
+              {
+                "name": "seven_day",
+                "header": "7D",
+                "cell": "?",
+                "tone": "muted",
+                "threshold": 80,
+                "reset": "?"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "provider": "codex",
+        "header": "CODEX",
+        "columns": [
+          {
+            "name": "codex_primary",
+            "header": "CX 1",
+            "ranked": true
+          },
+          {
+            "name": "codex_secondary",
+            "header": "CX 2",
+            "ranked": true
+          }
+        ],
+        "rows": [
+          {
+            "uuid": "4a9e0c17-6b32-4d58-8107-c2f4e6a9d3b5",
+            "ref": "x1",
+            "label": "cx@example.com",
+            "type": "codex",
+            "live": false,
+            "serving": true,
+            "state": "serving",
+            "status": "serving",
+            "tone": "active",
+            "auto": "yes",
+            "age": "3m",
+            "windows": [
+              {
+                "name": "codex_primary",
+                "header": "CX 1",
+                "cell": "31%",
+                "pct": 31,
+                "tone": "gauge-ok",
+                "threshold": 80,
+                "reset": "3h09m"
+              },
+              {
+                "name": "codex_secondary",
+                "header": "CX 2",
+                "cell": "64%",
+                "pct": 64,
+                "tone": "gauge-high",
+                "threshold": 80,
+                "reset": "2d22h"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "hover": [
+      "hover:    the live account is kept until it is handed off one point before any window's limit, or earlier when the work running now would run it out within minutes of its next reading, or, off a weekly-only account, once the work has rested an hour and another weekly-only account is at its limit; then five-hour accounts first, then the soonest weekly reset",
+      "hover:    1. work@example.com (work)  nothing left on  · live",
+      "hover:    2. spare@example.com  nothing left on ",
+      "hover:    3. research-team-shared@enterprise.example (research)  nothing left on "
+    ],
+    "notes": [],
+    "legends": [
+      "windows claude: 5H = five_hour   7D = seven_day",
+      "windows codex: CX 1 = codex_primary   CX 2 = codex_secondary"
+    ]
+  },
+  "status": {
+    "schemaVersion": 1
+  }
+}

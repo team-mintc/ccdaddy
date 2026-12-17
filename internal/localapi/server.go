@@ -60,12 +60,16 @@ const DefaultHeartbeat = 15 * time.Second
 
 // Config is what the daemon hands the server.
 type Config struct {
-	// View produces what /v1/view serves: the status document, and the notices
-	// a terminal would have printed beside it. The daemon's composition root
+	// View produces what /v1/view serves: the status document, the dashboard
+	// screen and the notices a terminal would have printed beside them.
+	// SchemaVersion is filled in by the server. The daemon's composition root
 	// passes the computation `ccdad status --json` runs, so the API, the
-	// terminal dashboard and the MCP read tools read one computation. ctx is
-	// the request's.
-	View func(ctx context.Context) (status []byte, notices []string, err error)
+	// terminal dashboard and the MCP read tools read one computation.
+	//
+	// It is called at most once at a time, and its result is shared by every
+	// request that asked while it ran (see viewCache). ctx is the server's
+	// lifetime bounded by a timeout, never one request's.
+	View func(ctx context.Context) (View, error)
 	// Logf records what the server decided. Nil discards.
 	Logf func(format string, a ...any)
 	// Heartbeat is the event stream's idle comment interval. Zero means 15s.
@@ -82,10 +86,13 @@ type Server struct {
 	pid   int
 	path  string
 
-	// viewMu serialises /v1/view. The computation reads the store and the
-	// cache; two clients asking at once should share the machine's disk, not
-	// race each other through it.
-	viewMu sync.Mutex
+	// life ends when Serve does; it bounds view computations, which are shared
+	// between requests and so cannot run on any one request's context.
+	life     context.Context
+	stopLife context.CancelFunc
+
+	views    viewCache
+	sessions sessions
 
 	hub hub
 
@@ -113,15 +120,20 @@ func Start(cfg Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("binding the local API: %w", err)
 	}
+	life, stopLife := context.WithCancel(context.Background())
 	s := &Server{
-		cfg:   cfg,
-		ln:    newLimitListener(ln, maxConns),
-		port:  ln.Addr().(*net.TCPAddr).Port,
-		token: hex.EncodeToString(raw),
-		pid:   os.Getpid(),
-		path:  path,
+		cfg:      cfg,
+		ln:       newLimitListener(ln, maxConns),
+		port:     ln.Addr().(*net.TCPAddr).Port,
+		token:    hex.EncodeToString(raw),
+		pid:      os.Getpid(),
+		path:     path,
+		life:     life,
+		stopLife: stopLife,
 	}
+	s.views = viewCache{compute: cfg.View, now: time.Now}
 	if err := s.publish(); err != nil {
+		stopLife()
 		_ = ln.Close()
 		return nil, err
 	}
@@ -197,11 +209,16 @@ func (s *Server) Serve(ctx context.Context) error {
 		// The listener failed on its own. Fall through to the same cleanup.
 	}
 	s.hub.close()
+	s.stopLife()
 	shutCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
 	defer cancel()
 	if err := srv.Shutdown(shutCtx); err != nil {
 		serveErr = errors.Join(serveErr, srv.Close())
 	}
+	// A view computation runs on no request, so Shutdown did not wait for it;
+	// its context ended with stopLife above, and this gives it the rest of
+	// the same grace to notice.
+	s.views.close(shutCtx)
 	if serveErr == nil {
 		serveErr = <-errc
 	}
@@ -214,16 +231,25 @@ func (s *Server) Serve(ctx context.Context) error {
 // Published is told about every status document the daemon writes, and turns
 // it into the events the stream pushes.
 func (s *Server) Published(st daemon.Status) {
+	// Before the events go out: a client that re-reads /v1/view on an event
+	// must not be handed the view cached before the document that caused it.
+	s.views.bump()
 	for _, ev := range s.events.next(st) {
 		s.hub.publish(ev)
 	}
 }
 
-// dashboardOrigins is the ONE place a browser origin is admitted. It is empty:
-// nothing this server serves runs in a browser yet, so every request that
-// carries an Origin is cross-origin and refused. The embedded dashboard, when
-// it exists, is served from this listener and adds its own origin here.
-func (s *Server) dashboardOrigins() []string { return nil }
+// dashboardOrigins is the ONE place a browser origin is admitted: exactly this
+// listener's own, the origin of the embedded screen at /app/, spelled the way
+// `ccdad app-url` spells it. Not localhost:<port>, though the Host check
+// accepts that name: one origin is one spelling, and the screen is never
+// opened under the other. Every other origin -- another site, another loopback
+// port, the opaque "null" of a sandboxed frame or a file: page -- is
+// cross-origin and refused (see session.go for why no request carries an
+// ambient credential either).
+func (s *Server) dashboardOrigins() []string {
+	return []string{"http://127.0.0.1:" + strconv.Itoa(s.port)}
+}
 
 func (s *Server) logf(format string, a ...any) {
 	if s.cfg.Logf != nil {
@@ -245,38 +271,104 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "cross-origin requests are not allowed")
 		return
 	}
-	// /v1/health is the one route answered without the token, and that is what
-	// makes its proof worth anything: a client probing a port it is not yet
-	// sure of must not hand the token to whatever answers there, or an
-	// impostor could compute the proof from the token it was just sent. It
-	// reveals the pid, which `ps` shows anyone, and an HMAC of the client's
-	// own nonce.
-	public := r.URL.Path == "/v1/health"
-	if !public && !s.authorized(r.Header) {
+	rt := s.route(r.URL.Path)
+	r, ok := s.admit(rt.auth, r)
+	if !ok {
 		h.Set("WWW-Authenticate", `Bearer realm="ccdad"`)
 		writeError(w, http.StatusUnauthorized, "missing or wrong bearer token")
 		return
 	}
-	if r.Method != http.MethodGet {
-		h.Set("Allow", http.MethodGet)
-		writeError(w, http.StatusMethodNotAllowed, "only GET is served")
+	if r.Method != rt.method {
+		h.Set("Allow", rt.method)
+		writeError(w, http.StatusMethodNotAllowed, "only "+rt.method+" is served here")
 		return
 	}
 	if r.ContentLength != 0 || len(r.TransferEncoding) > 0 {
-		writeError(w, http.StatusRequestEntityTooLarge, "a GET carries no body")
+		writeError(w, http.StatusRequestEntityTooLarge, "no request here carries a body")
 		return
 	}
+	rt.serve(w, r)
+}
 
-	switch r.URL.Path {
-	case "/v1/health":
-		s.serveHealth(w, r)
-	case "/v1/view":
-		s.serveView(w, r)
-	case "/v1/events":
-		s.serveEvents(w, r)
-	default:
-		writeError(w, http.StatusNotFound, "no such endpoint")
+// auth is what a route demands before it is served.
+type auth int
+
+const (
+	// authNone: answered to anyone who passed the Host and Origin checks.
+	authNone auth = iota
+	// authToken: the bearer token in the Authorization header, nothing else.
+	authToken
+	// authTokenOrSession: the bearer token, or the embedded screen's session
+	// id (see session.go). Only read-only routes may be this.
+	authTokenOrSession
+)
+
+type route struct {
+	method string
+	auth   auth
+	serve  func(http.ResponseWriter, *http.Request)
+}
+
+// route is the table. Unknown paths demand the token before they say 404, so
+// a client without it learns nothing about which paths exist.
+func (s *Server) route(path string) route {
+	switch {
+	// /v1/health is the one API route answered without the token, and that is
+	// what makes its proof worth anything: a client probing a port it is not
+	// yet sure of must not hand the token to whatever answers there, or an
+	// impostor could compute the proof from the token it was just sent. It
+	// reveals the pid, which `ps` shows anyone, and an HMAC of the client's
+	// own nonce.
+	case path == "/v1/health":
+		return route{http.MethodGet, authNone, s.serveHealth}
+	// The screen's files are public: they are the same bytes in every copy of
+	// this binary, and the page has to load before it can trade its fragment
+	// for a session.
+	case path == appPrefix || strings.HasPrefix(path, appPrefix):
+		return route{http.MethodGet, authNone, s.serveApp}
+	// The session is minted with the token and only the token: a session that
+	// could mint sessions would be a credential that renews itself.
+	case path == "/v1/session":
+		return route{http.MethodPost, authToken, func(w http.ResponseWriter, _ *http.Request) { s.serveSession(w) }}
+	case path == "/v1/view":
+		return route{http.MethodGet, authTokenOrSession, s.serveView}
+	case path == "/v1/events":
+		return route{http.MethodGet, authTokenOrSession, s.serveEvents}
 	}
+	return route{http.MethodGet, authToken, func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "no such endpoint")
+	}}
+}
+
+// admit checks the route's credential. A request admitted on a session id
+// comes back carrying that session in its context, so an event stream can end
+// when the session does.
+func (s *Server) admit(a auth, r *http.Request) (*http.Request, bool) {
+	switch a {
+	case authNone:
+		return r, true
+	case authToken:
+		return r, s.authorized(r.Header)
+	case authTokenOrSession:
+		if s.authorized(r.Header) {
+			return r, true
+		}
+		id := sessionOf(r.Header)
+		ended, ok := s.sessions.use(id)
+		if !ok {
+			return r, false
+		}
+		return r.WithContext(context.WithValue(r.Context(), sessionKey{}, admitted{id: id, ended: ended})), true
+	}
+	return r, false
+}
+
+// sessionKey carries an admitted session in a request's context.
+type sessionKey struct{}
+
+type admitted struct {
+	id    string
+	ended <-chan struct{}
 }
 
 // hostAllowed accepts exactly the two names that mean this listener. Anything
@@ -342,36 +434,36 @@ type View struct {
 	// Status is the document `ccdad status --json` prints, with its own
 	// schemaVersion inside.
 	Status json.RawMessage `json:"status"`
+	// Screen is the dashboard as the terminal words it (view.Screen): the
+	// summary lines, each section's rows and cells, the hover block. The
+	// embedded screen draws this and derives nothing.
+	Screen json.RawMessage `json:"screen,omitempty"`
 	// Notices are the sentences that command writes to stderr beside it: a
 	// login held back, a cache that could not be read. Never null.
 	Notices []string `json:"notices"`
 }
 
 func (s *Server) serveView(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	s.viewMu.Lock()
-	// A client that gave up while it queued costs nothing more.
-	if ctx.Err() != nil {
-		s.viewMu.Unlock()
-		// Without a body net/http would send an empty 200. A client that
-		// left never reads this; one still connected during shutdown does.
-		writeError(w, http.StatusServiceUnavailable, "the request was cancelled before the view was computed")
+	v, err := s.views.get(r.Context(), s.life)
+	// The write deadline started when the request was read; the time spent
+	// waiting for the computation is not the client's to lose.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeTimeout))
+	if errors.Is(err, errViewCancelled) || errors.Is(err, errViewStuck) {
+		// Without a body net/http would send an empty 200. A client that left
+		// never reads this; one still connected during shutdown does.
+		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	status, notices, err := s.cfg.View(ctx)
-	s.viewMu.Unlock()
-	// The write deadline started when the request was read; the time spent
-	// queued and computing is not the client's to lose.
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(writeTimeout))
 	if err != nil {
 		s.logf("local API: /v1/view: %v", err)
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if notices == nil {
-		notices = []string{}
+	v.SchemaVersion = SchemaVersion
+	if v.Notices == nil {
+		v.Notices = []string{}
 	}
-	writeJSON(w, http.StatusOK, View{SchemaVersion: SchemaVersion, Status: status, Notices: notices})
+	writeJSON(w, http.StatusOK, v)
 }
 
 // serveEvents is the event stream. It returns when the client goes away, when
@@ -409,11 +501,22 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A stream opened on a session ends with it: when it is evicted at once,
+	// and when it has expired at the next heartbeat, which also counts as its
+	// use while it is still live.
+	sess, onSession := r.Context().Value(sessionKey{}).(admitted)
+	var ended <-chan struct{}
+	if onSession {
+		ended = sess.ended
+	}
+
 	tick := time.NewTicker(heartbeat)
 	defer tick.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-ended:
 			return
 		case ev, open := <-ch:
 			if !open {
@@ -423,6 +526,11 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-tick.C:
+			if onSession {
+				if _, ok := s.sessions.use(sess.id); !ok {
+					return
+				}
+			}
 			if !write([]byte(": heartbeat\n\n")) {
 				return
 			}

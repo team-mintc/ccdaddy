@@ -771,13 +771,31 @@ port and writes no file.
 | Endpoint | Answer |
 |---|---|
 | `GET /v1/health?nonce=<hex>` | `pid`, and `proof`: hex HMAC-SHA256 of the nonce keyed by the token |
-| `GET /v1/view` | `status`, the document `ccdad status --json` prints, and `notices`, the sentences it prints beside it |
+| `GET /v1/view` | `status`, the document `ccdad status --json` prints; `screen`, the dashboard as the terminal words it; and `notices`, the sentences printed beside it |
 | `GET /v1/events` | Server-sent events: `tick` when the daemon's state changes, `switch`, `warn` when its tick loop starts failing |
+| `POST /v1/session` | `session`, an id the desktop screen sends as `Authorization: Session <id>`; needs the bearer token |
+| `GET /app/` | The desktop screen itself; `?mode=mini` for the compact layout |
 
-Every request except `/v1/health` needs `Authorization: Bearer <token>`, and
-every request needs a `Host` of
+`/v1/view` and `/v1/events` need `Authorization: Bearer <token>` or
+`Authorization: Session <id>`; `/v1/session` needs the token; `/v1/health` and the
+screen's files need neither. Every request needs a `Host` of
 `127.0.0.1:<port>` or `localhost:<port>`. Requests that carry an `Origin`
-header are refused, so a web page cannot read the API. A daemon that did not
+header other than `http://127.0.0.1:<port>` are refused, so no other web page
+can read the API.
+
+Desktop shells open the screen with `ccdad app-url` (or `ccdad app-url
+--mini`), which prints `http://127.0.0.1:<port>/app/?mode=full#t=<token>`
+after checking `/v1/health`, and exits 5 when no local API is running. The
+token rides in the fragment, which is never sent to a server; the page trades
+it for a session id that it keeps only in memory and that dies with the daemon,
+after eight idle hours, or after a day, then removes the token from the
+address. No cookie is set, so nothing the web view stores can be replayed or
+sent to another program on another loopback port. When the page cannot recover
+by itself (its session ended, or the daemon stopped answering) it sets its
+title to `ccdad: reopen`, and a shell opens a fresh URL. Treat the printed URL
+like the token.
+
+A daemon that did not
 shut down cleanly leaves a stale `api.json`. Its pid may belong to another
 process by now, and another program may hold its port, so a client should
 trust the file only after `/v1/health` returns the right proof for a fresh

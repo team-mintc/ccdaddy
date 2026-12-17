@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -71,11 +72,13 @@ func desktopVerdict(getenv func(string) string, probe func() desktop.Input) (boo
 }
 
 // viewDocument is what /v1/view serves: the document `ccdad status --json`
-// prints, and the notices that command writes beside it. Both come from
-// loadSnapshot -- the read the terminal dashboard's Load makes and the MCP
-// status tool runs -- and the document from writeStatusJSON, runStatus's
-// --json branch. So there is one computation of the
-// dashboard model, and the API is one more reader of it, not a second author.
+// prints, the dashboard screen, and the notices that command writes beside
+// them. All three come from loadSnapshot -- the read the terminal dashboard's
+// Load makes and the MCP status tool runs -- the document from
+// writeStatusJSON, runStatus's --json branch, and the screen from
+// view.Snapshot.Screen, which words every cell with the functions the terminal
+// dashboard draws them with. So there is one computation of the dashboard
+// model, and the API is one more reader of it, not a second author.
 //
 // The notices are Snapshot.Notices, the copy the full-screen dashboard draws,
 // and not the stderr stream: some of them (a stored login held back) are said
@@ -83,7 +86,7 @@ func desktopVerdict(getenv func(string) string, probe func() desktop.Input) (boo
 //
 // refresh is false, always: the API never spends a request against the usage
 // endpoint; only the daemon's own poller does.
-func viewDocument(ctx context.Context) ([]byte, []string, error) {
+func viewDocument(ctx context.Context) (localapi.View, error) {
 	var out bytes.Buffer
 	cmd := &cobra.Command{}
 	cmd.SetContext(ctx)
@@ -91,16 +94,20 @@ func viewDocument(ctx context.Context) ([]byte, []string, error) {
 	cmd.SetErr(io.Discard)
 	snap, probeErr, err := loadSnapshot(cmd, timeNow(), false)
 	if err != nil {
-		return nil, nil, err
+		return localapi.View{}, err
 	}
 	if err := writeStatusJSON(cmd, snap, probeErr); err != nil {
-		return nil, nil, err
+		return localapi.View{}, err
+	}
+	screen, err := json.Marshal(snap.Screen())
+	if err != nil {
+		return localapi.View{}, err
 	}
 	notices := make([]string, 0, len(snap.Notices))
 	for _, n := range snap.Notices {
 		notices = append(notices, strings.TrimRight(n, "\n"))
 	}
-	return out.Bytes(), notices, nil
+	return localapi.View{Status: out.Bytes(), Screen: screen, Notices: notices}, nil
 }
 
 // probeLocalAPI is localapi.Probe, as a seam for the doctor row.

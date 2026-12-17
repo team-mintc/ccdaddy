@@ -244,6 +244,11 @@ var scopedSessionAllowed = map[string]bool{
 	"ccdad doctor": true,
 	"ccdad export": true,
 
+	// app-url reads api.json in ccdad's own store, which CCDAD_HOME points at
+	// and a session does not scope, and asks the daemon's port. It writes
+	// nothing, and the daemon it points at is the same from every shell.
+	"ccdad app-url": true,
+
 	// The `add` group itself acts on nothing: it resolves to a usage error
 	// naming the two providers, and every login under it carries its own
 	// verdict. Allowed rather than refused for that second reason — a refusal

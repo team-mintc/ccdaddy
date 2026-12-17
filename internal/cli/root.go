@@ -121,6 +121,7 @@ func NewRootCmd() *cobra.Command {
 	root.AddCommand(newDoctorCmd())
 	root.AddCommand(newDaemonCmd())
 	root.AddCommand(newMCPCmd())
+	root.AddCommand(newAppURLCmd())
 	root.AddCommand(newSetupPathCmd())
 	root.AddCommand(newUpdateCmd())
 	root.AddCommand(newCodexCmd())

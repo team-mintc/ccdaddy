@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
@@ -111,6 +112,21 @@ func (r Row) WindowCell(n usage.WindowName) string {
 		return Unreadable
 	}
 	return fmt.Sprintf("%.0f%%", pct)
+}
+
+// WindowRole is the emphasis one window cell is painted with: the band of its
+// own utilization, or muted when there is no percentage.
+//
+// The band is read off the window's own utilization and never off a threshold:
+// a threshold is a line some policy chose, and the colour of a window with
+// nothing left in it must not depend on which policy is running or on an
+// invariant held one package away.
+func (r Row) WindowRole(n usage.WindowName) theme.Role {
+	pct, state := r.WindowPct(n)
+	if state != WindowRead {
+		return theme.RoleMuted
+	}
+	return theme.UtilizationRole(pct)
 }
 
 // WindowThreshold returns the threshold for the exact displayed axis. Credit

@@ -125,6 +125,15 @@ func TestTheViewEndpointServesTheModelTheDashboardRenders(t *testing.T) {
 		}
 	}
 
+	// The screen is the same snapshot's, worded by view.
+	wantScreen, err := json.Marshal(snap.Screen())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameJSON(got.Screen, wantScreen) {
+		t.Fatalf("/v1/view's screen is not the dashboard's.\n got: %s\nwant: %s", got.Screen, wantScreen)
+	}
+
 	// And the CLI document is the same bytes, so the MCP read tool, which runs
 	// exactly that command, reads them too.
 	err, stdout, _ := runCmd(t, dashboardRoot(), "status", "--json")
