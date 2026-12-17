@@ -44,6 +44,13 @@ must reference accounts by `uuid` or `alias`.
 - **The cask asks for macOS as `depends_on macos: :sonoma`,** the form
   `brew style` accepts, not the deprecated `">= :sonoma"` string.
 
+- **Development builds of Ccdad.app no longer outlive their checkout in
+  LaunchServices.** Each one claimed `ccdad://` and offered its widget next to
+  the installed app, and once its directory was gone nothing could unregister
+  it. `macos/build.sh` now unregisters the Xcode product it copies from, and
+  `macos/build.sh --unregister` quits whatever runs from the apps it built and
+  unregisters them, to be run before the checkout is deleted.
+
 ## [0.32.0] — 2026-12-17
 
 Running Claude Code sessions stop dying "OAuth session expired" seconds after

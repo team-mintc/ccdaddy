@@ -7,13 +7,20 @@
 #
 # Usage:
 #   macos/build.sh [--debug] [dist-dir]     # default: <repo>/dist
+#   macos/build.sh --unregister [dist-dir]
 #
-#   --debug   build the Debug configuration, which accepts the --api-json
-#             launch argument (see macos/devapi).
+#   --debug       build the Debug configuration, which accepts the --api-json
+#                 launch argument (see macos/devapi).
+#   --unregister  build nothing: quit every process running from the apps
+#                 this script builds (dist-dir/Ccdad.app and the Xcode
+#                 products under macos/build), then unregister those apps
+#                 from LaunchServices. Run it before deleting the checkout;
+#                 see macos/README.md.
 #
 # Environment:
 #   VERSION, COMMIT  the stamp for ccdad and the app; see
 #                    scripts/release-stamp.sh for the defaults.
+#   LSREGISTER       the lsregister to run; defaults to the system's.
 #
 # Identifiers (team, bundle-id prefix, App Group) come from macos/Local.xcconfig
 # when it exists; see macos/Local.xcconfig.example.
@@ -22,17 +29,68 @@ set -euo pipefail
 export LC_ALL=C
 
 configuration=Release
-if [ "${1:-}" = "--debug" ]; then
+mode=build
+case ${1:-} in
+--debug)
 	configuration=Debug
 	shift
-fi
+	;;
+--unregister)
+	mode=unregister
+	shift
+	;;
+esac
 
 script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(CDPATH= cd -- "$script_dir/.." && pwd)
+work=$script_dir/build
+lsregister=${LSREGISTER:-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister}
+
+# Every build registers its app with LaunchServices, and every registered
+# copy claims the ccdad:// scheme and offers its widget. LaunchServices keeps
+# a record until the bundle is unregistered, and unregistering needs the
+# bundle on disk: once the checkout is deleted, `lsregister -u` on its path is
+# a silent no-op and the record lingers, competing with the installed app.
+if [ "$mode" = unregister ]; then
+	dist=${1:-$repo_root/dist}
+	apps=()
+	for app in "$dist/Ccdad.app" "$work"/DerivedData/Build/Products/*/Ccdad.app; do
+		[ -d "$app" ] && apps+=("$(CDPATH= cd -- "$app" && pwd)")
+	done
+	if [ ${#apps[@]} -eq 0 ]; then
+		echo "macos/build.sh: no built Ccdad.app under $dist or $work" >&2
+		exit 0
+	fi
+	for app in "${apps[@]}"; do
+		# Processes with a file inside the bundle mapped as text: the menu-bar
+		# app, its widget, the bundled ccdad, and anything else that mapped one
+		# of their binaries (a Spotlight indexer, say). A shell whose working
+		# directory is inside the bundle does not count and is left alone.
+		pids=$(lsof -a -d txt -t +D "$app" 2>/dev/null || true)
+		for pid in $pids; do
+			echo "macos/build.sh: quitting $pid, running from $app" >&2
+			kill -TERM "$pid" 2>/dev/null || true
+		done
+		for pid in $pids; do
+			for _ in 1 2 3 4 5 6 7 8 9 10; do
+				kill -0 "$pid" 2>/dev/null || break
+				sleep 0.5
+			done
+			if kill -0 "$pid" 2>/dev/null; then
+				echo "macos/build.sh: $pid did not quit; killing it" >&2
+				kill -KILL "$pid" 2>/dev/null || true
+			fi
+		done
+		# Unregistering the app takes the widget inside it along.
+		"$lsregister" -u "$app"
+		echo "macos/build.sh: unregistered $app" >&2
+	done
+	exit 0
+fi
+
 dist=${1:-$repo_root/dist}
 mkdir -p -- "$dist"
 dist=$(CDPATH= cd -- "$dist" && pwd)
-work=$script_dir/build
 mkdir -p -- "$work"
 
 stamp_prog=macos/build.sh
@@ -71,6 +129,10 @@ xcodebuild -quiet \
 	build
 
 built=$work/DerivedData/Build/Products/$configuration/Ccdad.app
+# xcodebuild registered the product it built. That copy is an intermediate
+# nobody launches, so its record goes now. Spotlight may register it again
+# later, which is why --unregister covers it too.
+"$lsregister" -u "$built"
 app=$dist/Ccdad.app
 rm -rf -- "$app"
 ditto "$built" "$app"
