@@ -78,8 +78,10 @@ var (
 	// and this Source would have had to spend it: the LIVE login has reached
 	// Claude Code's own refresh window, or the stored login is one Claude Code
 	// holds -- or may have rotated past -- in a store this Source did not take
-	// it from. ccdad never rotates a login Claude Code holds; a second spender
-	// there revokes the grant every running session is using. See AccessToken.
+	// it from, or a session ccdad seeded holds it in a credential home of its
+	// own (store.HoldSessionGrant), or another ccdad process is spending it.
+	// ccdad never rotates a login Claude Code holds; a second spender there
+	// revokes the grant every running session is using. See AccessToken.
 	ErrLiveTokenStale = errors.New("this account's grant is Claude Code's to refresh, not ccdad's")
 )
 
@@ -163,8 +165,10 @@ func New() *Source {
 // (daemon.Engine.adoptLive). Until that has happened, no stored login past use
 // is refreshed here (claudeCodeMayHold): its refresh token may be the one
 // Claude Code just spent, and spending it again is invalid_grant at best and a
-// revocation of the newer grant at worst. Only accounts Claude Code cannot be
-// holding are refreshed by ccdad, as they always were.
+// revocation of the newer grant at worst. Nor is a stored login a session
+// ccdad seeded is holding in a credential home of its own -- `ccdad run`, or a
+// probe -- refreshed under it (store.HoldSessionGrant). Only accounts no Claude Code can
+// be holding are refreshed by ccdad, as they always were.
 func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	st, err := store.Open()
 	if err != nil {
@@ -198,9 +202,10 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	// its liveness UNKNOWN, and those are opposite answers, because the
 	// inactive branch below SPENDS the account's refresh token. The grant is
 	// rotating and single-use, so spending one that somebody else is still
-	// holding — Claude Code here, a `ccdad run` session in its own credential
-	// home, another machine — revokes their copy, and the next thing they do
-	// with it is told the refresh token expired.
+	// holding — Claude Code here, another machine — revokes their copy, and
+	// the next thing they do with it is told the refresh token expired. (A
+	// `ccdad run` session in its own credential home is a holder this Source
+	// can see: it holds the account's session hold; see refreshOwned.)
 	//
 	// This is rotation-stomp invariant 1, "cannot attribute the live file" is
 	// not "nobody is live". The switcher honours it and this Source did not:
@@ -228,6 +233,12 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	if !s.expired(rec) {
 		return rec.AccessToken, nil
 	}
+	// Everything from here decides whether to SPEND the grant, so it is
+	// decided under the account's grant lock, on what is read once that is
+	// held: see refreshOwned.
+	if !store.GrantLockHeld(ctx, uuid) {
+		return s.refreshOwned(ctx, uuid)
+	}
 	if liveErr != nil {
 		return "", fmt.Errorf("%w: %q: %v", ErrLivenessUnknown, uuid, liveErr)
 	}
@@ -247,7 +258,37 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	if why, held := keptMayHold(st, uuid, rec, oracle, s.now()); held {
 		return "", fmt.Errorf("%w: %q %s", ErrLiveTokenStale, uuid, why)
 	}
+	// A session ccdad seeded with the grant -- `ccdad run` in either mode, or
+	// a probe -- is a Claude Code holding it in a credential home of its own,
+	// and it refreshes the grant itself; the store gets the new pair back when
+	// the session ends (store.HoldSessionGrant).
+	if held, err := store.SessionHoldsGrant(ctx, uuid, ""); err != nil {
+		return "", fmt.Errorf("%w: %q: whether a ccdad session holds its grant: %v", ErrLivenessUnknown, uuid, err)
+	} else if held {
+		return "", fmt.Errorf("%w: %q is held by a running ccdad session, which refreshes it itself", ErrLiveTokenStale, uuid)
+	}
 	return s.refresh(ctx, uuid, rec)
+}
+
+// refreshOwned takes uuid's grant lock (store.WithGrantLock), which every
+// ccdad process spending this grant or seeding a session with it takes, and
+// asks AccessToken again under it: every decision -- the spent-login hold,
+// liveness, what Claude Code's stores and the kept logins may hold, whether a
+// session holds the grant -- is taken afresh on what is read once the lock is
+// held, and nothing else in ccdad spends the refresh token or hands it to a
+// session until the new pair is saved. A login another process refreshed
+// while this one waited is read as the good login it now is, and served.
+func (s *Source) refreshOwned(ctx context.Context, uuid string) (string, error) {
+	var token string
+	err := store.WithGrantLock(ctx, uuid, func(ctx context.Context) error {
+		var err error
+		token, err = s.AccessToken(ctx, uuid)
+		return err
+	})
+	if errors.Is(err, store.ErrGrantLockBusy) {
+		return "", fmt.Errorf("%w: %q: %v", ErrLiveTokenStale, uuid, err)
+	}
+	return token, err
 }
 
 // afterIdentityCheck runs between AccessToken's unlocked identity check and

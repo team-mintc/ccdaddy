@@ -97,6 +97,7 @@ func storeMarkers() []string {
 		// "not a ccdad store", leaving a directory nothing else cleans up.
 		SessionsDirName,
 		ProfilesDirName,
+		store.GrantHoldsDirName,
 		// And this one, for the same reason and a narrower case: a machine
 		// where the only thing ccdad ever did was register the MCP server has
 		// a store holding nothing but the record. Without it here, that

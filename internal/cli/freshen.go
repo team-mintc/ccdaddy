@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
-	"github.com/team-mintc/ccdaddy/internal/tokens"
 )
 
 // freshenWith is the refresher every attended switch hands switcher.Execute.
@@ -18,7 +17,7 @@ import (
 // One Source per call rather than a package-level one: it holds a clock and an
 // HTTP client, and a CLI process performs exactly one switch.
 func freshenWith(ctx context.Context) func(string) (cclink.Blob, error) {
-	src := tokens.New()
+	src := newTokenSource()
 	return func(uuid string) (cclink.Blob, error) {
 		return src.Freshen(ctx, uuid)
 	}

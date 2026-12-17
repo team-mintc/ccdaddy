@@ -80,6 +80,42 @@ must reference accounts by `uuid` or `alias`.
   Two logins that carry no expiry each read as issued after the other, so an
   older generation could put its spent refresh token back over the stored
   grant (`TestASupersededLoginIsNeverAdopted`).
+- **`ccdad run` and `ccdad probe` no longer seed a session with a stored
+  login Claude Code may already have refreshed past.** While a login nobody
+  has named yet sat in Claude Code's stores, or in the logins a switch kept,
+  the session was still handed the stale stored login, and its first request
+  spent a refresh token that refresh may already have spent, which can revoke
+  the newer grant. A session's login is now decided by the same rules as
+  ccdad's own refresh: a stale one is refreshed by ccdad first, and said so,
+  and the session is refused wherever that refresh is refused (`run` exits
+  4).
+- **ccdad no longer refreshes a grant a running `ccdad run` session holds.**
+  With another account live, the poller could refresh an account five minutes
+  before expiry while a `ccdad run` session of it, in either mode, was using
+  that grant, and the refresh revoked the session's access token. Every such
+  session, and every probe, now holds its account's grant until its own
+  rotation has been carried back into the store; the token source leaves a
+  held grant to the session, and still serves a good stored token for polls.
+  Two ccdad processes no longer both refresh one stale login either: the
+  second waits and takes the pair the first stored.
+- **A grant is copied into one Claude Code home at a time.** `ccdad run` and
+  `ccdad probe` refuse the login Claude Code is using now, and an account
+  another session already holds in a credential home of its own, because the
+  two copies would spend one refresh token and whichever refreshed first
+  logged the other out. Sessions of one account under `--full-profile` share
+  the profile and still run together.
+- **A `--full-profile` session no longer starts on the previous session's
+  keychain item.** On macOS Claude Code reads a profile's login from its
+  keychain item before the credentials file ccdad seeds, and the item
+  outlived the session that wrote it, so the next session could spend a
+  generation the store had moved past. The item's login is carried back into
+  the store, and the item cleared, before the next session is seeded; what
+  the profile kept beside the login, its MCP logins, is seeded with it. A
+  session started while another runs in the profile joins it and writes
+  nothing over it.
+- **`ccdad run` and `ccdad probe` refuse a login when Claude Code's stores
+  cannot be read**, for instance on a locked keychain over SSH: whether
+  Claude Code is using that login cannot then be ruled out.
 
 ## [0.32.0] — 2026-12-17
 

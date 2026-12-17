@@ -469,7 +469,37 @@ func newProbeCmd() *cobra.Command {
 				}
 				entry, _ := cache.Get(a.UUID)
 				o.window = probeWindow(o.model, entry.Snapshot)
-				if reason, mistake := probeSkip(a, blob, entry, o); reason != "" {
+				reason, mistake := probeSkip(a, blob, entry, o)
+				release := func() {}
+				if reason == "" {
+					// Only once the probe is going ahead: a stored login past
+					// use is refreshed here, and a probe the gate would have
+					// skipped is no reason to spend its grant. The session is
+					// seeded with what this decides on, not with blob, and the
+					// gate is asked again about that: the credential may have
+					// changed since.
+					granted, refusal, serr := sessionSeed(cmd.Context(), s, seedRequest{account: a, log: stderr})
+					if serr != nil {
+						if !all {
+							return serr
+						}
+						spent++
+						failed++
+						fmt.Fprintf(stderr, "note: %s's probe failed: %v\n", a.Label(), serr)
+						continue
+					}
+					switch {
+					case refusal != "":
+						reason = fmt.Sprintf("not probing %s: %s", a.Label(), refusal)
+					default:
+						blob, release = granted.blob, granted.release
+						reason, mistake = probeSkip(a, blob, entry, o)
+					}
+				}
+				if reason != "" {
+					release()
+				}
+				if reason != "" {
 					if all {
 						fmt.Fprintf(stderr, "note: %s\n", reason)
 						continue
@@ -482,7 +512,9 @@ func newProbeCmd() *cobra.Command {
 				}
 				notice()
 				spent++
-				if perr := probeOne(cmd, a, blob, o); perr != nil {
+				perr := probeOne(cmd, a, blob, o)
+				release()
+				if perr != nil {
 					failed++
 					fmt.Fprintf(stderr, "note: %s's probe failed: %v\n", a.Label(), perr)
 				}

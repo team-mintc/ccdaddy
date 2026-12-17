@@ -380,6 +380,12 @@ func newProfile(uuid string) (runSession, error) {
 			return runSession{}, err
 		}
 	}
+	return profileSessionAt(home), nil
+}
+
+// profileSessionAt is the session a profile at home gives the child, whether
+// or not the directory exists yet.
+func profileSessionAt(home string) runSession {
 	env := unsetEnv(childEnv(), "CLAUDE_SECURESTORAGE_CONFIG_DIR")
 	return runSession{
 		home: home,
@@ -389,7 +395,7 @@ func newProfile(uuid string) (runSession, error) {
 		// top-level FILES, so on a machine with the legacy .config.json every
 		// profile has one — and Claude Code reads that in preference.
 		globalConfig: ccpath.GlobalConfigPathIn(home),
-	}, nil
+	}
 }
 
 // authorise decides how the child is told who it is, and reports whether a
@@ -846,9 +852,9 @@ func adoptBack(uuid string, session runSession) error {
 		// different from the stored one, so the adopt-back below would write it.
 		//
 		// It must not. The rejection means somebody ELSE spent this account's
-		// grant while the session held a copy: a sibling `ccdad run` in a home
-		// of its own, or the poller's own rotation. What they rotated to is what
-		// the store now holds. A session may hand this store a NEWER grant; it
+		// grant while the session held a copy -- since session holds, a spender
+		// outside ccdad, or one that ran after this session's ccdad lost its
+		// hold. What they rotated to is what the store now holds. A session may hand this store a NEWER grant; it
 		// may never hand it an empty one, because an empty one cannot be
 		// switched to, polled with, or refreshed back into life -- the exact
 		// unrecoverable state adoptBack exists to prevent, arriving from the
@@ -881,11 +887,15 @@ func adoptBack(uuid string, session runSession) error {
 		}
 		// The stored snapshot moved on while this session held its seeded copy,
 		// so the session's grant is a generation behind and the server revoked
-		// it when it minted the stored one. Three supported paths reach here: a
-		// second `ccdad run` on this account, a `ccdad probe` of it, and the
-		// poller's own rotation. Writing a revoked grant back is not a lost
-		// refresh -- it is the next `ccdad switch` handing Claude Code a dead
-		// token, which is a logout.
+		// it when it minted the stored one. No ccdad process spends a grant a
+		// session holds, and no second credential home is seeded with it
+		// (store.HoldSessionGrant), so what reaches here is a session sharing
+		// this one's profile, a spender outside ccdad, a session whose hold
+		// was lost with its ccdad -- and a profile's leftovers from an earlier
+		// session, read before the next one is seeded (reclaimProfile), after
+		// the poller refreshed the account in between. Writing a revoked grant
+		// back is not a lost refresh -- it is the next `ccdad switch` handing
+		// Claude Code a dead token, which is a logout.
 		//
 		// tokens.Source.save settles the identical collision the identical way,
 		// and this function's header already claims to carry that rule: the
@@ -903,10 +913,10 @@ func adoptBack(uuid string, session runSession) error {
 		// see would be indistinguishable from the stale write it replaces.
 		if stored, ok := oauthExpiresAt(current); ok {
 			if mine, mineOK := oauthExpiresAt(cclink.Blob{"claudeAiOauth": fresh}); mineOK && stored > mine {
-				return fmt.Errorf("ccdad's stored snapshot for %s was refreshed while this session ran "+
+				return fmt.Errorf("%w: ccdad's stored snapshot for %s was refreshed while this session ran "+
 					"(stored expires %s, this session's copy expires %s), so this session's grant is a "+
 					"generation behind one the server has already revoked and is not carried back",
-					uuid, time.UnixMilli(stored).Format(time.RFC3339), time.UnixMilli(mine).Format(time.RFC3339))
+					errSessionBehind, uuid, time.UnixMilli(stored).Format(time.RFC3339), time.UnixMilli(mine).Format(time.RFC3339))
 			}
 		}
 		next := cclink.Blob{}
@@ -921,6 +931,11 @@ func adoptBack(uuid string, session runSession) error {
 		return st.Add(acct, next)
 	})
 }
+
+// errSessionBehind is adoptBack's refusal of a session whose grant is older
+// than the stored one: the store already holds what the session rotated
+// through, and the session's copy is a revoked generation.
+var errSessionBehind = errors.New("the session's login is older than the stored one")
 
 // carriesGrant reports whether a session's claudeAiOauth still holds a refresh
 // token, which is the only thing in it worth carrying back.
@@ -1030,30 +1045,55 @@ var sessionKeychainDelete = func(item cclink.KeychainItem) error {
 // in a second place; the error travels, the caller keeps the session directory,
 // and the credential stays recoverable by hand.
 func sessionLogin(session runSession) (json.RawMessage, bool, error) {
-	if fresh, ok, err := sessionKeychainLogin(session); err != nil || ok {
-		return fresh, ok, err
+	item, ok, err := sessionKeychainCredentials(session)
+	if err != nil {
+		return nil, false, err
 	}
+	if fresh, has := item["claudeAiOauth"]; ok && has {
+		return fresh, true, nil
+	}
+	file, err := sessionFileCredentials(session)
+	if err != nil {
+		return nil, false, err
+	}
+	fresh, has := file["claudeAiOauth"]
+	return fresh, has, nil
+}
+
+// sessionCredentials is the whole credential blob a session's Claude Code
+// reads first -- its keychain item when it has one, its credentials file
+// otherwise -- or nil when it has neither. A profile's next session carries
+// its keys other than the login (mcpOAuth) over from here (reclaimProfile).
+func sessionCredentials(session runSession) (cclink.Blob, error) {
+	if blob, ok, err := sessionKeychainCredentials(session); err != nil || ok {
+		return blob, err
+	}
+	return sessionFileCredentials(session)
+}
+
+// sessionFileCredentials is the session's credentials file, or nil when there
+// is none.
+func sessionFileCredentials(session runSession) (cclink.Blob, error) {
 	raw, err := os.ReadFile(filepath.Join(session.home, ccpath.CredentialsFile))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			// No file AND no item is the ordinary case for a session that never
 			// refreshed, and for one that never started: Claude Code exits
 			// before creating anything when it finds no credentials.
-			return nil, false, nil
+			return nil, nil
 		}
-		return nil, false, fmt.Errorf("reading the session credentials back: %w", err)
+		return nil, fmt.Errorf("reading the session credentials back: %w", err)
 	}
 	var blob cclink.Blob
 	if err := json.Unmarshal(raw, &blob); err != nil {
-		return nil, false, fmt.Errorf("reading the session credentials back: %w", err)
+		return nil, fmt.Errorf("reading the session credentials back: %w", err)
 	}
-	fresh, ok := blob["claudeAiOauth"]
-	return fresh, ok, nil
+	return blob, nil
 }
 
-// sessionKeychainLogin reads the session's own scoped item. Off macOS there is
-// no such store and the answer is "no item", which is not a failure.
-func sessionKeychainLogin(session runSession) (json.RawMessage, bool, error) {
+// sessionKeychainCredentials reads the session's own scoped item. Off macOS
+// there is no such store and the answer is "no item", which is not a failure.
+func sessionKeychainCredentials(session runSession) (cclink.Blob, bool, error) {
 	secret, ok, err := sessionKeychainRead(cclink.LiveKeychainItem(session.env))
 	if errors.Is(err, cclink.ErrKeychainUnsupported) {
 		return nil, false, nil
@@ -1068,8 +1108,7 @@ func sessionKeychainLogin(session runSession) (json.RawMessage, bool, error) {
 	if err := json.Unmarshal([]byte(secret), &blob); err != nil {
 		return nil, false, fmt.Errorf("the session's keychain item does not hold a credential blob: %w", err)
 	}
-	fresh, has := blob["claudeAiOauth"]
-	return fresh, has, nil
+	return blob, true, nil
 }
 
 // childEnv is the environment every run starts from.
@@ -1416,22 +1455,15 @@ func newRunCmd() *cobra.Command {
 			}
 
 			// Read before the session directory is created rather than after,
-			// because the refusal below turns on which credential shape this
+			// because the refusals below turn on which credential shape this
 			// account is — and a refusal that first made a directory holding
 			// nothing would be tidied by the defer, but only after the fact.
-			//
-			// The session refreshes this login with its stored refresh token,
-			// and a spent one revokes the newer login it was spent for: the
-			// copy read here is the one decided on and the one seeded
-			// (store.Store.PresentableLogin).
-			stores, storesErr := cclink.ReadLoginStores() // the zero value when it failed: no evidence
-			blob, hold, err := s.PresentableLogin(target.UUID, stores, store.LoadOracleRecord())
+			// The shape is all they read: the login itself is decided once
+			// nothing else can refuse (sessionSeed, below), so a launch that
+			// was never going to start spends no grant.
+			shape, err := s.Credentials(target.UUID)
 			if err != nil {
 				return err
-			}
-			if hold.Held() && seedsLogin(blob) {
-				return WithCode(fmt.Errorf("not running %s: %s", target.Label(),
-					spentLoginReason(target, hold, loginView(s, stores, storesErr))), ExitBlocked)
 			}
 
 			path, err := lookClaude("claude")
@@ -1444,15 +1476,19 @@ func newRunCmd() *cobra.Command {
 			// different one. Before the shim dance below for the same reason —
 			// launchPastShim replaces the path with an interpreter, which is
 			// node rather than claude.
-			if !fullProfile {
-				if err := refuseUnscopedRun(describeClaudeInstall(path), blob, target.Label()); err != nil {
-					return err
+			install := describeClaudeInstall(path)
+			refuseLaunch := func(blob cclink.Blob) error {
+				if !fullProfile {
+					if err := refuseUnscopedRun(install, blob, target.Label()); err != nil {
+						return err
+					}
 				}
+				// Both modes, unlike the refusal above. --full-profile scopes a
+				// different directory; it does not scope the ENVIRONMENT, which
+				// is os.Environ() in either case.
+				return refuseDisplacedAuth(claudeOAuthEnvironment(), blob, target.Label())
 			}
-			// Both modes, unlike the refusal above. --full-profile scopes a
-			// different directory; it does not scope the ENVIRONMENT, which is
-			// os.Environ() in either case.
-			if err := refuseDisplacedAuth(claudeOAuthEnvironment(), blob, target.Label()); err != nil {
+			if err := refuseLaunch(shape); err != nil {
 				return err
 			}
 			tail := claudeArgs(args)
@@ -1489,9 +1525,32 @@ func newRunCmd() *cobra.Command {
 				}
 			}
 
+			// The session refreshes the login it is seeded with, so the login
+			// is decided by the rules that decide ccdad's own refresh, and the
+			// grant is held from every other ccdad process until the session's
+			// rotation is carried back (sessionSeed). Deferred HERE, before the
+			// session's own defer, so it runs after that one: adoptBack first,
+			// and only then may anything else spend the stored copy.
+			seed := seedRequest{account: target, log: cmd.ErrOrStderr()}
 			newHome := newSession
 			if fullProfile {
 				newHome = newProfile
+				prior := profileSessionAt(profilePathFor(target.UUID))
+				seed.sharedHome, seed.prior = profileHome, &prior
+			}
+			granted, refusal, err := sessionSeed(cmd.Context(), s, seed)
+			if err != nil {
+				return err
+			}
+			if refusal != "" {
+				return WithCode(fmt.Errorf("not running %s: %s", target.Label(), refusal), ExitBlocked)
+			}
+			defer granted.release()
+			blob := granted.blob
+			// The refusals above read the shape before anything was decided;
+			// the credential seeded is asked again, in case it changed since.
+			if err := refuseLaunch(blob); err != nil {
+				return err
 			}
 			session, err := newHome(target.UUID)
 			if err != nil {
@@ -1523,7 +1582,7 @@ func newRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if needsFile {
+			if needsFile && !granted.joined {
 				if err := seedSession(blob, session.home); err != nil {
 					return err
 				}
