@@ -43,12 +43,16 @@ const (
 // spentRecordFile is the on-disk shape.
 type spentRecordFile struct {
 	Version int `json:"version"`
-	// NamedLogins is the identity oracle's answer about every login it named
-	// as a managed account's and ccdad could not store: the account's uuid,
-	// keyed by the login's LoginHash -- a hash, for the reason
+	// NamedLogins is the identity oracle's answer about every login a store
+	// holds that no stored record matches and that it named: a managed
+	// account's newer login ccdad could not store, a managed account's older
+	// generation, or "" for a login that is nobody's here. The value is the
+	// account's uuid, keyed by the login's LoginHash -- a hash, for the reason
 	// SupersededLogins in accounts.toml is one. Only the profile endpoint can
 	// say whose such a login is; whether a store still holds it, and whether
-	// it was issued after the stored login, every process derives.
+	// it was issued after the stored login, every process derives. A login
+	// with no naming here is one the token source refreshes nothing beside
+	// (tokens.claudeCodeMayHold), because it may be a rotation of any of them.
 	NamedLogins map[string]string `json:"named_logins,omitempty"`
 	// SpentStoredLogins is, per account uuid, the stored login known to be
 	// SPENT -- the one the account stored when the oracle named a newer login
@@ -190,14 +194,14 @@ func SpentRecordAdvice(who string) string {
 func (r *SpentRecord) LoadError() error { return r.loadErr }
 
 // NamedLogin is the account the identity oracle named the login with this hash
-// as, when ccdad could not store it.
+// as, "" for nobody's here, for a login ccdad has not stored.
 func (r *SpentRecord) NamedLogin(loginHash string) (uuid string, ok bool) {
 	uuid, ok = r.data.NamedLogins[loginHash]
 	return uuid, ok
 }
 
 // NameLogin records the oracle's answer that the login with this hash is
-// uuid's, for a login ccdad could not store.
+// uuid's ("" for nobody's here), for a login ccdad has not stored.
 func (r *SpentRecord) NameLogin(loginHash, uuid string) {
 	if r.data.NamedLogins == nil {
 		r.data.NamedLogins = map[string]string{}

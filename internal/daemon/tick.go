@@ -599,6 +599,12 @@ func (e *Engine) Tick(ctx context.Context) error {
 	case ev.LoginKnown && v.StoresDisagree() && !planLeaves(ev, v.RepairTarget()):
 		repairing = true
 		res, swapErr = e.repairSplit(ctx, s, ev)
+	case ev.LoginKnown && e.adoptLive(ctx, s, ev):
+		// The live login was named a managed account's newer login -- Claude
+		// Code refreshed it -- and adopted, or adopted and not stored. The plan
+		// was ranked without it, so the next tick decides; and a login named
+		// and not stored holds its account's stored token from this pass.
+		e.setSpent(s, s.SpentLogins(ev.Stores, e.oracleRecord()))
 	default:
 		if ev.LoginKnown && v.RecordBehind() {
 			e.correctRecord(s, v)
@@ -1509,10 +1515,12 @@ func (e *Engine) handleFailure(in commitInput, cfg config.Config, err error) {
 		// quarantine.
 		//
 		// This is UNKNOWN, and NOT an endpoint failure. Claude Code is the one
-		// that rotates the live login, and an eight-hour-old token means Claude
-		// Code has not run in eight hours — so there is no session whose
-		// rotation is urgent, and this must not feed AIMD or quarantine
-		// anything. It reschedules at the ordinary cadence and waits.
+		// that rotates the live login: either it is about to (an expired live
+		// token means no session has needed it since), or it just did and
+		// adoptLive stores the new login within a tick or an oracle interval.
+		// Either way nothing here is urgent, and this must not feed AIMD or
+		// quarantine anything. It reschedules at the ordinary cadence and
+		// waits.
 		e.commitReading(in)
 		return
 

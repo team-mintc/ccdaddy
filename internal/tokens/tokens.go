@@ -74,12 +74,13 @@ var (
 	// AccessToken for why the answer is a refusal rather than a refresh.
 	ErrLivenessUnknown = errors.New("the live credential store could not be read, so whether this account is the live login cannot be established")
 
-	// ErrLiveTokenStale means the account is the LIVE Claude Code login and its
-	// token has reached Claude Code's own refresh window. ccdad rotates the
-	// live login only ABOVE that window; inside it the grant is Claude Code's
-	// to spend, and a second spender there revokes one of the two. See
-	// AccessToken.
-	ErrLiveTokenStale = errors.New("the live Claude Code login's token has expired, and Claude Code is the one that rotates it")
+	// ErrLiveTokenStale means the account's grant is Claude Code's to spend,
+	// and this Source would have had to spend it: the LIVE login has reached
+	// Claude Code's own refresh window, or the stored login is one Claude Code
+	// holds -- or may have rotated past -- in a store this Source did not take
+	// it from. ccdad never rotates a login Claude Code holds; a second spender
+	// there revokes the grant every running session is using. See AccessToken.
+	ErrLiveTokenStale = errors.New("this account's grant is Claude Code's to refresh, not ccdad's")
 )
 
 // Source hands out access tokens.
@@ -118,42 +119,52 @@ func New() *Source {
 
 // AccessToken returns a usable bearer for one managed account.
 //
-// THE LIVE ACCOUNT IS THE WHOLE DESIGN HERE, and what it turns on is WHEN.
-// Rotating a refresh token revokes the old one, so two rotations of the same
-// login race, and the loser's copy is dead. That left three ways out: write the
-// live file too, hold Claude Code's lock across the network call (cclock
-// forbids that — Claude Code refreshes under those same locks, so holding one
-// stalls it for a full round trip), or leave the live login to Claude Code.
+// THE LIVE ACCOUNT IS THE WHOLE DESIGN HERE, and the rule is ownership: the
+// grant Claude Code is logged in with is Claude Code's, and ccdad never spends
+// it. Rotating a refresh token revokes the old one, and since 2026-12-16 the
+// token endpoint revokes the old ACCESS token with it, so a second spender of
+// a grant a running session holds is a logout rather than a race.
 //
-// This used to take the third, and the third is what broke. Claude Code rotates
-// correctly and under its own locks, but it leaves ccdad's stored snapshot a
-// generation behind — and a snapshot that no longer matches the file is a
-// snapshot nothing can attribute, which the engine then read as "nobody is
-// live" and installed straight back over the running session.
+// Measured on Claude Code 2.1.346-2.1.348, which is what the rule is built on:
+// it refreshes only inside its own five-minute window
+// (cclink.SelfRefreshThreshold), under `.oauth_refresh.lock`, re-reading the
+// store under that lock; it caches the macOS keychain item; and on a 401 it
+// refreshes with the refresh token it holds IN MEMORY, without re-reading any
+// store. So a rotation it did not perform is invisible to it until its next
+// request 401s -- the access token was revoked -- and its refresh then spends
+// a refresh token that is already spent, gets invalid_grant, and blanks the
+// login. Every session on the machine dies with "OAuth session expired and
+// could not be refreshed". That is what ccdad's rotation ahead of Claude Code
+// (f834bc53, the (5m, 30m] band) did three times out of three once the server
+// began revoking. Every Claude Code session, by contrast, reaches the
+// five-minute window at the same moment and re-reads under the same lock, so
+// Claude Code's own rotation is the one every session sees.
 //
-// So it takes the first, on a schedule that makes the race impossible rather
-// than merely unlikely. Claude Code refreshes only inside its own five-minute
-// window (cclink.SelfRefreshThreshold); ccdad refreshes only in the band ABOVE
-// that window and below LiveRefreshLead, where Claude Code's own gate answers
-// "not_needed" every time it looks. One rotation, performed by whichever side
-// owns that stretch of the token's life, written to both copies. See
-// refreshLive for the ordering, which still never puts a network call under a
-// Claude Code lock.
-//
-// Below the band the login is Claude Code's: this reads what Claude Code has,
-// adopts it into the stored snapshot so a later `ccdad switch` back is not
-// carrying a dead token, and returns it. Claude Code's `.oauth_refresh.lock` IS
-// taken for that read — it is the only thing that stops the read landing
+// The live login is therefore READ, never refreshed: this reads what Claude
+// Code has, adopts it into the stored snapshot so a later `ccdad switch` back is
+// not carrying a dead token, and returns it. Claude Code's `.oauth_refresh.lock`
+// IS taken for that read -- it is the only thing that stops the read landing
 // between Claude Code's write of a new access token and its write of the
 // matching refresh token. An INACTIVE account takes no Claude Code lock at all:
 // nothing in ~/.claude is being read or written for it, and taking a lock over
 // a file that is not involved would stall Claude Code for no reason.
 //
-// A live login already inside Claude Code's window answers ErrLiveTokenStale
-// rather than being refreshed. Claude Code refreshes it the next time it runs,
-// and this Source adopts the result on the next tick — and reaching that window
-// at all means Claude Code has not run since the band opened, so there is no
-// session whose rotation is urgent.
+// A live login inside Claude Code's window answers ErrLiveTokenStale. Claude
+// Code refreshes it the next time it makes a request, or when it starts, and
+// the result is adopted; with no Claude Code running an expired live token
+// costs nothing but this account's readings meanwhile.
+//
+// What f834bc53 bought by rotating -- a stored snapshot that never falls a
+// generation behind the live store, so attribution never loses the account --
+// is bought by ADOPTION instead, and the generation gap it leaves is closed
+// from both ends. The daemon names an unattributed live login through the
+// identity oracle on every tick it is there, not only when a switch is
+// planned, and stores it when it is a managed account's newer login
+// (daemon.Engine.adoptLive). Until that has happened, no stored login past use
+// is refreshed here (claudeCodeMayHold): its refresh token may be the one
+// Claude Code just spent, and spending it again is invalid_grant at best and a
+// revocation of the newer grant at worst. Only accounts Claude Code cannot be
+// holding are refreshed by ccdad, as they always were.
 func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	st, err := store.Open()
 	if err != nil {
@@ -169,7 +180,8 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	// status --refresh` -- applies it. It is taken when the read FAILED too, on
 	// the zero stores it returned: no evidence, and the daemon's record
 	// decides alone.
-	stored, hold, err := st.PresentableLogin(uuid, stores, store.LoadOracleRecord())
+	oracle := store.LoadOracleRecord()
+	stored, hold, err := st.PresentableLogin(uuid, stores, oracle)
 	if err != nil {
 		return "", err
 	}
@@ -210,7 +222,7 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 		live, _, liveErr = stores.Live()
 	}
 	if isLiveLogin(rec, live) {
-		return s.liveToken(ctx, uuid, rec)
+		return s.liveToken(uuid, rec)
 	}
 
 	if !s.expired(rec) {
@@ -219,17 +231,18 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	if liveErr != nil {
 		return "", fmt.Errorf("%w: %q: %v", ErrLivenessUnknown, uuid, liveErr)
 	}
-	// LIVE IN THE OTHER STORE is live too. With a keychain item, Claude Code
-	// falls back to the credentials file whenever its keychain read fails, so
-	// an account the FILE holds -- a split login -- can be the one a session is
-	// spending even though the item names somebody else. Refreshing it here
-	// would spend the refresh token that session holds and revoke its grant:
-	// rotation-stomp invariant 1 again, through the store this check used not
-	// to look at. It is not refreshed through liveToken either, which reads
-	// the item; the split repair puts it in both stores, and Claude Code
-	// refreshes it meanwhile.
-	if stores.HasItem && isLiveLogin(rec, stores.File) {
-		return "", fmt.Errorf("%w: %q is live in the credentials file behind the keychain item", ErrLiveTokenStale, uuid)
+	// The store BEHIND the item is a store Claude Code falls back to, so a
+	// file that could not be read is a login that cannot be ruled out -- the
+	// same answer as an unreadable lead store, for the same reason.
+	if stores.HasItem && stores.FileErr != nil {
+		return "", fmt.Errorf("%w: %q: the credentials file behind the keychain item: %v",
+			ErrLivenessUnknown, uuid, stores.FileErr)
+	}
+	// A login Claude Code holds, or may hold, is not refreshed here: in the
+	// other store behind the keychain item, or rotated past what is stored and
+	// not adopted yet. See claudeCodeMayHold.
+	if why, held := claudeCodeMayHold(st, uuid, rec, stores, oracle); held {
+		return "", fmt.Errorf("%w: %q %s", ErrLiveTokenStale, uuid, why)
 	}
 	return s.refresh(ctx, uuid, rec)
 }
@@ -240,7 +253,7 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 var afterIdentityCheck = func() {}
 
 // liveToken answers for the account Claude Code is logged in as.
-func (s *Source) liveToken(ctx context.Context, uuid string, stored record) (string, error) {
+func (s *Source) liveToken(uuid string, stored record) (string, error) {
 	afterIdentityCheck()
 	lockDir, err := cclock.OAuthRefreshLockDir()
 	if err != nil {
@@ -277,141 +290,12 @@ func (s *Source) liveToken(ctx context.Context, uuid string, stored record) (str
 			return "", err
 		}
 	}
+	// Inside Claude Code's window the grant is about to be spent, by Claude
+	// Code and nobody else. See AccessToken.
 	if s.expired(current) {
 		return "", fmt.Errorf("%w: %q", ErrLiveTokenStale, uuid)
 	}
-	// Ahead of Claude Code, or not at all. See refreshLive.
-	if s.dueForLiveRefresh(current) {
-		return s.refreshLive(ctx, uuid, current)
-	}
 	return current.AccessToken, nil
-}
-
-// LiveRefreshLead is how far ahead of expiry ccdad rotates the LIVE login
-// itself, and it is the whole preventive half of this package.
-//
-// The band it opens is (cclink.SelfRefreshThreshold, LiveRefreshLead]. Below
-// the floor the login belongs to Claude Code: it is inside Claude Code's own
-// refresh window, Claude Code is about to spend the grant under its own locks,
-// and a second spender there is the double-refresh hazard. Above the ceiling
-// there is nothing to do. Between them Claude Code has no reason to refresh at
-// all — its gate returns "not_needed" on every look — so the rotation can be
-// performed once, written to both copies, and never race anything.
-//
-// That is what makes the difference between guarding against the loop and
-// preventing it. The guards elsewhere stop a rotation ccdad did not perform
-// from destroying an account; this stops the rotation from being one ccdad did
-// not perform.
-//
-// Thirty minutes, against a five-minute floor, leaves a twenty-five minute band
-// on an eight-hour token. The live account is polled far more often than that,
-// so the band is entered and acted on long before it closes, and a machine
-// asleep across the whole band simply wakes to Claude Code's own refresh and
-// the adoption path — which is the behaviour this had before.
-const LiveRefreshLead = 30 * time.Minute
-
-// dueForLiveRefresh reports whether the live login sits in that band.
-//
-// A record with no expiry answers false, for expired's reason: there is no
-// deadline to get ahead of, and rotating on every poll because a field is
-// missing would burn the token endpoint.
-func (s *Source) dueForLiveRefresh(rec record) bool {
-	if rec.ExpiresAt.IsZero() {
-		return false
-	}
-	return !s.now().Add(LiveRefreshLead).Before(rec.ExpiresAt)
-}
-
-// refreshLive rotates the live login and writes the result to BOTH copies.
-//
-// Writing both is the point, and it is the option the old comment on
-// AccessToken listed and declined. Declining it left Claude Code to rotate the
-// live login alone, which it does correctly — and which leaves ccdad's stored
-// snapshot a generation behind, unable to name the file it is looking at. The
-// cost of that showed up as the engine installing the stale snapshot back over
-// the fresh one.
-//
-// The ordering rule is unchanged and is what makes this safe: the POST happens
-// with NO Claude Code lock held. The lock is taken twice around it instead,
-// once for the read that decides and once for the write that lands, which is
-// the same shape cclink.ActivateWith already has.
-//
-// The write is conditional on the live file still holding the exact grant that
-// was spent. If it does not, something else rotated in the meantime and this
-// call cannot tell whose login is in the file now — writing there could install
-// one account's pair over another's. The minted pair still goes to the STORE,
-// so nothing is lost: the next tick finds a file it cannot name, resolves it,
-// and adopts whatever is really there.
-//
-// A failed rotation is not an error to the caller. The access token in hand is
-// still valid — that is what being above the floor means — so the poll this was
-// called for proceeds, and Claude Code refreshes at its own threshold as it
-// always did.
-func (s *Source) refreshLive(ctx context.Context, uuid string, current record) (string, error) {
-	fresh, err := s.Client.Refresh(ctx, oauth.RefreshParams{
-		RefreshToken:     current.RefreshToken,
-		StoredScopes:     current.Scopes,
-		SubscriptionType: current.SubscriptionType,
-		ClientID:         current.ClientID,
-	})
-	if err != nil {
-		return current.AccessToken, nil
-	}
-	updated, err := current.apply(fresh, s.now())
-	if err != nil {
-		return current.AccessToken, nil
-	}
-
-	// The live file first, under the lock, conditional on the grant that was
-	// spent still being the one in it. cclink.ActivateWith is the locked
-	// read-decide-write; ErrNoChange from the decision leaves the file alone.
-	werr := activateWith(func(live cclink.Blob) (cclink.Blob, error) {
-		at, ok := recordOf(live)
-		switch {
-		case ok && at.RefreshToken == current.RefreshToken:
-			// Untouched: still the grant this call spent.
-		case !ok && deadTokenClear(live):
-			// THE ONE SHAPE OF "NOT THE GRANT WE SPENT" THAT IS STILL OURS.
-			// Claude Code does not delete a rejected credential, it BLANKS it:
-			// on invalid_grant 2.1.251 rewrites the record in place as
-			// {...d,refreshToken:"",accessToken:"",expiresAt:0}. recordOf
-			// refuses that -- there is no token in it to parse -- so the plain
-			// CAS read it as somebody else's file and stood down, leaving the
-			// user logged out while ccdad held the pair that would have
-			// repaired them.
-			//
-			// It may only be written when the blanked login is provably THIS
-			// account's, and the file itself can no longer say so: the record
-			// that named it is what was blanked. ~/.claude.json's oauthAccount
-			// is the one thing left that still names it.
-			named, ierr := liveIdentityIs(uuid)
-			if ierr != nil {
-				return nil, fmt.Errorf("reading the global config to name the blanked live login: %w", ierr)
-			}
-			if !named {
-				return nil, cclink.ErrNoChange
-			}
-		default:
-			return nil, cclink.ErrNoChange
-		}
-		next := cclink.Extract(live)
-		next["claudeAiOauth"] = updated
-		return next, nil
-	})
-	// The store second, and unconditionally on the live write: a pair that was
-	// minted and not recorded is a pair nothing can ever use again.
-	serr := s.save(uuid, updated, current.RefreshToken)
-	// Before either refusal returns, because both of them return NIL: the two
-	// branches below hand the caller a token and no error, so this line is the
-	// only thing that can say a grant was spent and one copy did not take it.
-	s.logMint(uuid, true, serr, werr)
-	if serr != nil {
-		return current.AccessToken, nil
-	}
-	if werr != nil && !errors.Is(werr, cclink.ErrNoChange) {
-		return current.AccessToken, nil
-	}
-	return fresh.AccessToken, nil
 }
 
 // refresh trades an inactive account's stored refresh token for a new pair.
@@ -443,48 +327,37 @@ func (s *Source) refresh(ctx context.Context, uuid string, rec record) (string, 
 	// After the save and before its error returns. The grant is already spent
 	// either way, and the error the caller gets names a store that would not
 	// write -- never the rotation that made writing necessary.
-	s.logMint(uuid, false, serr, nil)
+	s.logMint(uuid, serr)
 	if serr != nil {
 		return "", serr
 	}
 	return fresh.AccessToken, nil
 }
 
-// logMint records one spent grant, and names which copies took the replacement.
+// logMint records one spent grant, and whether the store took the replacement.
 //
-// It is written per OUTCOME rather than as one line with fields because the
-// outcomes want different words: a store that refused the new pair has lost it
-// outright, and a live store that refused it has left Claude Code holding a
-// grant this rotation just revoked. Those are the two that end in a logout, and
-// neither returns an error to anybody.
+// Only an account Claude Code cannot be holding is ever refreshed here (see
+// AccessToken), so the store is the one copy, and a store that refused the new
+// pair has lost it outright -- the grant it replaced is revoked and nothing
+// holds the replacement. That outcome returns an error, but to a caller that
+// may only retry; this line is what says a grant was spent.
+//
+// "not the live login" stays in every line: it is what a reader of daemon.log
+// greps for when a session died, and it says ccdad was not the spender.
 //
 // No token text is ever formatted here. The uuid is the account's primary key
 // and says everything a reader needs; the secret says nothing a reader needs
 // and would be in a file that rotates.
-func (s *Source) logMint(uuid string, live bool, storeErr, liveErr error) {
+func (s *Source) logMint(uuid string, storeErr error) {
 	if s.Log == nil {
 		return
 	}
-	who := "not the live login"
-	if live {
-		who = "the live Claude Code login"
+	if storeErr != nil {
+		s.Log("refreshed the grant for %s (not the live login), but the ccdad store refused the new pair: %v; "+
+			"the grant it replaced is revoked and the replacement is held nowhere", uuid, storeErr)
+		return
 	}
-	switch {
-	case storeErr != nil:
-		s.Log("refreshed the grant for %s (%s), but the ccdad store refused the new pair: %v; "+
-			"the grant it replaced is revoked and the replacement is held nowhere", uuid, who, storeErr)
-	case errors.Is(liveErr, cclink.ErrNoChange):
-		s.Log("refreshed the grant for %s (%s): the live credentials no longer held the grant that "+
-			"was spent, so the new pair is in the ccdad store alone", uuid, who)
-	case liveErr != nil:
-		s.Log("refreshed the grant for %s (%s), but Claude Code's credential store refused the new "+
-			"pair: %v; Claude Code is still holding the grant this rotation revoked", uuid, who, liveErr)
-	case live:
-		s.Log("refreshed the grant for %s (%s): the new pair is in Claude Code's credential store "+
-			"and in the ccdad store", uuid, who)
-	default:
-		s.Log("refreshed the grant for %s (%s): the new pair is in the ccdad store", uuid, who)
-	}
+	s.Log("refreshed the grant for %s (not the live login): the new pair is in the ccdad store", uuid)
 }
 
 // save writes a claudeAiOauth record back into the account's stored snapshot,
@@ -612,52 +485,6 @@ type record struct {
 	ClientID         string
 
 	raw json.RawMessage
-}
-
-// deadTokenClear reports whether the live record is Claude Code's own spelling
-// of "this credential is dead": present, syntactically valid, and empty.
-//
-// It reads the RAW object rather than going through recordOf, because recordOf
-// is what cannot tell the two apart -- a blanked record and a file with no
-// claudeAiOauth in it both answer !ok, and only one of them is a login this
-// process may repair.
-func deadTokenClear(live cclink.Blob) bool {
-	raw, ok := live["claudeAiOauth"]
-	if !ok {
-		return false
-	}
-	var wire struct {
-		AccessToken  string `json:"accessToken"`
-		RefreshToken string `json:"refreshToken"`
-	}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		return false
-	}
-	return wire.AccessToken == "" && wire.RefreshToken == ""
-}
-
-// liveIdentityIs reports whether ~/.claude.json's cached profile names uuid.
-//
-// It is the only oracle left for a BLANKED login: the credential that named the
-// account is the thing that was erased, and this file is written by Claude Code
-// itself on every profile fetch. It is a cache and it can be stale -- see
-// claude auth status -- so it is used only to REFUSE, never to widen: the write
-// happens for a name that matches and stands down for anything else.
-//
-// A config that cannot be read is an error rather than "not ours". Offline, or
-// a permissions fault, is not evidence about whose login was blanked, and the
-// direction to fail in is the one that writes nothing.
-func liveIdentityIs(uuid string) (bool, error) {
-	cfg, err := cclink.LoadGlobalConfig()
-	if err != nil {
-		return false, err
-	}
-	raw, ok := cclink.OAuthAccountSnapshot(cfg)
-	if !ok {
-		return false, nil
-	}
-	got, ok := cclink.OAuthAccountUUID(raw)
-	return ok && got == uuid, nil
 }
 
 func recordOf(b cclink.Blob) (record, bool) {
@@ -788,6 +615,84 @@ func isLiveLogin(rec record, live cclink.Blob) bool {
 	return false
 }
 
+// claudeCodeMayHold reports whether one of Claude Code's login stores holds,
+// or may hold, a generation of uuid's login that is not rec, and says how. rec
+// is the stored login, past use, and the caller is about to refresh it.
+//
+// Two shapes, and both are the ownership rule rather than a guard of their
+// own:
+//
+//   - THE STORE BEHIND THE ITEM holds rec exactly. With a keychain item,
+//     Claude Code falls back to the credentials file whenever its keychain
+//     read fails, so an account the file holds -- a split login -- can be the
+//     one a session is spending even though the item names somebody else. The
+//     split repair puts it in both stores, and Claude Code refreshes it
+//     meanwhile.
+//   - A STORE HOLDS A LOGIN NOBODY HAS NAMED: no managed account's stored
+//     record matches it, and the identity oracle's record does not name it
+//     (store.OracleRecord.NamedLogin -- an account ccdad manages, or nobody
+//     here), and no account superseded it (loginOwner). A login one of
+//     those names as uuid's own holds uuid alone. That is what Claude Code
+//     refreshing a login leaves, from either store: the refresh token is the
+//     attribution anchor and the rotation changed it. Until the daemon's oracle names the new login and stores it
+//     (daemon.Engine.adoptLive, identifyStores), any stored login past use may
+//     be the generation Claude Code just spent, and which one cannot be told
+//     locally -- so none is refreshed. A login the oracle named as uuid's own
+//     holds uuid too: the newer one is store.HeldByNewerLogin already, and an
+//     older one means a session may be holding a generation ccdad has stored.
+//
+// The second shape holds every stale account rather than a presumed one, and
+// that is deliberate. A presumption -- the account ccdad last made live --
+// misses a split login whose file side Claude Code rotated through its
+// fallback, and that is a spender ccdad cannot see. What bounds the hold is
+// the oracle: the daemon asks about an unnamed login on the tick it appears,
+// at most resolveMinInterval apart, and records the answer for every process.
+func claudeCodeMayHold(st *store.Store, uuid string, rec record, stores cclink.LoginStores, oracle store.OracleRecord) (string, bool) {
+	for _, login := range stores.Logins() {
+		if _, ok := recordOf(login); !ok {
+			continue
+		}
+		if isLiveLogin(rec, login) {
+			return "is live in a store Claude Code falls back to", true
+		}
+		if owner := loginOwner(st, login); owner != "" {
+			if owner != uuid {
+				continue
+			}
+			// uuid's own: a login the store has moved past (a generation
+			// it superseded), or one stored since rec was read -- the
+			// daemon adopting the very rotation this call would otherwise
+			// race. Either way rec is not the login to spend.
+			return "is held by Claude Code in a generation other than the stored one this call read", true
+		}
+		if named, ok := oracle.NamedLogin(store.LoginHash(cclink.LoginIdentity(login))); ok && named != uuid {
+			continue
+		}
+		return "may be the login Claude Code just refreshed: it holds a login ccdad has not named yet, " +
+			"and the daemon names and adopts it before any stale stored login is refreshed", true
+	}
+	return "", false
+}
+
+// loginOwner is the managed Claude account a login provably belongs to by
+// local evidence alone, or "": the account whose stored record it is, read
+// NOW rather than from the snapshot the caller decided on, or the account
+// that superseded it (store.Account.Superseded) -- an older generation
+// Claude Code may still hold, which the identity oracle cannot name because
+// its access token is revoked.
+func loginOwner(st *store.Store, login cclink.Blob) string {
+	if owner := liveOwner(st, login, ""); owner != "" {
+		return owner
+	}
+	id := cclink.LoginIdentity(login)
+	for _, a := range st.Accounts() {
+		if a.Provider == provider.Claude && a.Superseded(id) {
+			return a.UUID
+		}
+	}
+	return ""
+}
+
 // Freshen refreshes an account's stored credential and returns the snapshot a
 // switch should install in its place.
 //
@@ -799,7 +704,8 @@ func isLiveLogin(rec record, live cclink.Blob) bool {
 //
 // THE LIVE LOGIN IS NOT REFRESHED HERE either, and it does not need its own
 // branch to be safe: AccessToken answers ErrLiveTokenStale for a live account
-// whose token has expired, which arrives at the caller as a refusal to switch
+// whose token has expired, and for one Claude Code has rotated and ccdad has
+// not adopted yet, which arrives at the caller as a refusal to switch
 // rather than as a rotation performed behind a running session. switcher's own
 // exemption for the account it believes is live is the first line of that
 // defence; this is the second, and the one that holds when the belief is stale.
@@ -813,7 +719,3 @@ func (s *Source) Freshen(ctx context.Context, uuid string) (cclink.Blob, error) 
 	}
 	return st.Credentials(uuid)
 }
-
-// activateWith is cclink's locked read-decide-write, as a var so a test can
-// describe a live file that moved under the lock without arranging one.
-var activateWith = cclink.ActivateWith

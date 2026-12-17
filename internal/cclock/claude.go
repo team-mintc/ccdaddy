@@ -34,8 +34,9 @@ const GlobalConfigStale = 10 * time.Second
 // RefreshStale is Claude Code's staleness window for the OAuth refresh locks.
 //
 // It is exported because ccdad has a second caller that takes ONE of these
-// locks on its own — internal/tokens, refreshing the live login's credential —
-// and a caller that re-spells the window is a caller that can drift from it.
+// locks on its own — internal/tokens, reading the live login's credential so
+// the read cannot land between Claude Code's two writes of a refresh — and a
+// caller that re-spells the window is a caller that can drift from it.
 // Never pass a shorter value: a live holder whose toucher stalled gets its lock
 // stolen out from under it, and the holder here can be Claude Code itself.
 const RefreshStale = 60 * time.Second

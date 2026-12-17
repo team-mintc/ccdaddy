@@ -187,6 +187,29 @@ must reference accounts by `uuid` or `alias`.
   the install script once to move it. For the same reason `ccdad update
   --version` and `CCDAD_VERSION` can select only releases published here.
 
+### Fixed
+
+- **Running Claude Code sessions no longer die "OAuth session expired" a few
+  seconds after ccdad refreshes the live login.** ccdad refreshed the account
+  Claude Code was logged in as itself, between 30 and 5 minutes before its
+  token expired. The token endpoint now revokes the old access token on every
+  refresh, so each running session got a 401, refreshed with the refresh token
+  it held in memory, which ccdad had already spent, and Claude Code then
+  cleared the login. ccdad no longer refreshes the live login at all: Claude
+  Code refreshes it in its own last five minutes, as every session does at
+  once, and the daemon takes the new pair into its own copy on the next tick,
+  whether or not a switch is planned. While Claude Code holds a login ccdad
+  has not named yet, ccdad refreshes no stored login whose token has run
+  out, because any of them may be the one Claude Code just spent; the daemon
+  asks the profile endpoint whose the login is on the tick it appears, at
+  most once a minute, and records the answer for every `ccdad` command, so
+  the hold lifts once it is named, even when it belongs to an account ccdad
+  does not manage. Pinned by
+  `TestTheLiveLoginIsNeverRefreshedByCcdad`,
+  `TestALoginClaudeCodeRotatedIsNotSpentBeforeItIsAdopted`,
+  `TestATickAdoptsAClaudeCodeRefreshWithNoSwitchPlanned` and
+  `TestALoginNamedForeignIsRecordedForEveryProcess`.
+
 ## [0.31.0] — 2026-11-12
 
 ### Changed

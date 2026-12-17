@@ -266,14 +266,43 @@ func (e *Engine) nameUnstored(owner store.Account, live, spent cclink.Blob) {
 	e.writeUnstored()
 }
 
-// unstoredLogin is one record nameUnstored has to write: the newer login, by
-// hash, named as uuid's, and the stored login it spent, by hash or "".
-type unstoredLogin struct{ uuid, newer, spent string }
+// nameLogin records the identity oracle's answer that live is uuid's -- ""
+// for nobody's here -- for a login it leaves where it is, in the record every
+// process reads, through the same queue nameUnstored writes by: a write that
+// fails is kept and tried again on every pass, and meanwhile stale stored
+// logins stay held, which is the direction to fail in.
+func (e *Engine) nameLogin(live cclink.Blob, uuid string) {
+	id := cclink.LoginIdentity(live)
+	if id == "" {
+		return
+	}
+	op := unstoredLogin{uuid: uuid, newer: store.LoginHash(id), nameOnly: true}
+	// Once. A record that cannot be read is never written over, so the write
+	// keeps failing and the caller keeps asking every pass; queueing each ask
+	// would grow the queue by one a second for as long as that lasted.
+	for _, queued := range e.unstored {
+		if queued == op {
+			return
+		}
+	}
+	e.unstored = append(e.unstored, op)
+	e.writeUnstored()
+}
+
+// unstoredLogin is one record nameUnstored or nameLogin has to write: the
+// login, by hash, named as uuid's, and -- unless nameOnly -- the stored login
+// of uuid it spent, by hash or "".
+type unstoredLogin struct {
+	uuid, newer, spent string
+	nameOnly           bool
+}
 
 // applyTo makes the record in st, the way every write of it does.
 func (u unstoredLogin) applyTo(st *store.SpentRecord) {
 	st.NameLogin(u.newer, u.uuid)
-	st.RecordSpentStoredLogin(u.uuid, u.spent, u.newer)
+	if !u.nameOnly {
+		st.RecordSpentStoredLogin(u.uuid, u.spent, u.newer)
+	}
 }
 
 // writeUnstored writes every record that has not been written yet, and keeps
@@ -291,16 +320,16 @@ func (e *Engine) writeUnstored() {
 	if err != nil {
 		if !e.saidUnstored {
 			e.saidUnstored = true
-			e.logf("could not record that Claude Code holds a newer login than ccdad has stored: %v; this "+
-				"daemon holds the stored refresh token meanwhile and writes the record on every pass until "+
-				"it lands, and other ccdad commands do not know of it until then", err)
+			e.logf("could not record what the profile endpoint said about a login Claude Code holds and "+
+				"ccdad has not stored: %v; this daemon writes the record on every pass until it lands, and "+
+				"until then ccdad holds the stored refresh tokens it may concern rather than spend them", err)
 		}
 		return
 	}
 	if e.saidUnstored {
 		e.saidUnstored = false
-		e.logf("recorded the newer login(s) ccdad could not store; every ccdad command holds the spent " +
-			"stored refresh token now")
+		e.logf("recorded what the profile endpoint said about the login(s) ccdad has not stored; every " +
+			"ccdad command reads it now")
 	}
 	e.unstored = nil
 }

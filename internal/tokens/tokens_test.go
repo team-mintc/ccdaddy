@@ -204,7 +204,11 @@ func hasKey(t *testing.T, uuid, key string) bool {
 func TestInactiveAccountTakesNoClaudeCodeLock(t *testing.T) {
 	isolate(t)
 	seed(t, "u-1", oauthRecord("OLD-AT", "OLD-RT", time.Now().Add(-time.Hour), ""))
-	writeLive(t, oauthRecord("OTHER-AT", "OTHER-RT", time.Now().Add(time.Hour), ""))
+	// Another managed account is live. A live login nobody has named would
+	// hold u-1 instead: it could be a rotation of it (claudeCodeMayHold).
+	other := oauthRecord("OTHER-AT", "OTHER-RT", time.Now().Add(time.Hour), "")
+	seed(t, "u-other", other)
+	writeLive(t, other)
 
 	src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
 		// The lock must be absent DURING the call, not merely released after.
@@ -546,7 +550,11 @@ func TestUnreadableLiveStoreSpendsNoRefreshToken(t *testing.T) {
 func TestSpendingAGrantIsLogged(t *testing.T) {
 	isolate(t)
 	seed(t, "u-1", oauthRecord("a1", "r1", time.Now().Add(-time.Hour), ""))
-	writeLive(t, oauthRecord("aOTHER", "rOTHER", time.Now().Add(6*time.Hour), ""))
+	// Another managed account is live. A live login nobody has named would
+	// hold u-1 instead: it could be a rotation of it (claudeCodeMayHold).
+	other := oauthRecord("aOTHER", "rOTHER", time.Now().Add(6*time.Hour), "")
+	seed(t, "u-other", other)
+	writeLive(t, other)
 
 	var said []string
 	src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
@@ -580,7 +588,11 @@ func TestSpendingAGrantIsLogged(t *testing.T) {
 func TestSpendingAGrantWithoutALogIsSilentAndStillWorks(t *testing.T) {
 	isolate(t)
 	seed(t, "u-1", oauthRecord("a1", "r1", time.Now().Add(-time.Hour), ""))
-	writeLive(t, oauthRecord("aOTHER", "rOTHER", time.Now().Add(6*time.Hour), ""))
+	// Another managed account is live. A live login nobody has named would
+	// hold u-1 instead: it could be a rotation of it (claudeCodeMayHold).
+	other := oauthRecord("aOTHER", "rOTHER", time.Now().Add(6*time.Hour), "")
+	seed(t, "u-other", other)
+	writeLive(t, other)
 
 	src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, tokenResponse("a2", "r2", 28800))

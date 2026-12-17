@@ -8,6 +8,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/identity"
 	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
 
 // resolveMinInterval is the shortest gap between two asks of the identity
@@ -91,6 +92,62 @@ func (e *Engine) resolveLive(ctx context.Context, s *store.Store) (store.Account
 	return e.resolveStore(ctx, s, live)
 }
 
+// adoptLive is the half of live-login ownership that ccdad's own rotation used
+// to cover: a login in either of Claude Code's stores that this store cannot
+// name is named, and adopted when it is a managed account's newer login, on
+// EVERY tick it is there -- not only on a tick whose plan wants to switch,
+// which is where act asks. A split whose stores hold two different logins is
+// identifyStores', which says more about it.
+//
+// Claude Code owns the live login's grant and refreshes it itself (see
+// tokens.Source.AccessToken), so the ordinary way to reach this is Claude Code
+// having just done so. Until the login is named, no stored login past use is
+// refreshed (tokens.claudeCodeMayHold) and those accounts' readings wait; this
+// is what lifts that, one oracle ask -- resolveMinInterval apart at most --
+// after the rotation. A login named and NOT adopted -- nobody's here, or an
+// older generation -- lifts it too: resolveStore records the naming where
+// every process reads it.
+//
+// It reports whether it named a managed account's newer login -- adopted, or
+// adopted and not stored -- so the caller knows the evaluation it holds
+// predates that and does not act on it.
+func (e *Engine) adoptLive(ctx context.Context, s *store.Store, ev switcher.Evaluation) (named bool) {
+	asked := map[string]bool{}
+	for _, st := range []struct {
+		blob   cclink.Blob
+		holder switcher.StoreHolder
+	}{
+		{ev.Stores.Item, ev.Login.Item},
+		{ev.Stores.File, ev.Login.File},
+	} {
+		// Both stores, the one behind the item included: Claude Code falls
+		// back to the file, and a login there nobody has named holds stale
+		// stored logins as surely as one in the item does -- with the item
+		// blanked, nothing else would ever ask about it.
+		//
+		// LiveResolved too: a login the daemon's memory names and no stored
+		// record matches is still unnamed to every other process until the
+		// naming is recorded (recordNaming), and asking again from memory
+		// costs no request.
+		unnamed := st.holder.State == switcher.LiveUnattributed || st.holder.State == switcher.LiveResolved
+		if !unnamed || st.holder.ID == "" || asked[st.holder.ID] {
+			continue
+		}
+		asked[st.holder.ID] = true
+		owner, verdict := e.resolveStore(ctx, s, st.blob)
+		switch verdict {
+		case liveAdopted:
+			e.logf("adopted the login Claude Code refreshed for %s; it is %s's stored login now",
+				owner.Label(), owner.Label())
+			named = true
+		case liveAdoptFailed:
+			// verdictFor has logged it and placed the hold.
+			named = true
+		}
+	}
+	return named
+}
+
 // resolveStore is resolveLive for any one login -- the store Claude Code reads
 // first, or the other one (identifyStores) -- and it is where the oracle is
 // actually asked.
@@ -109,7 +166,9 @@ func (e *Engine) resolveStore(ctx context.Context, s *store.Store, live cclink.B
 	}
 	id := cclink.LoginIdentity(live)
 	if uuid, known := e.owners.get(id); known && id != "" {
-		return e.verdictFor(s, live, uuid)
+		owner, verdict := e.verdictFor(s, live, uuid)
+		e.recordNaming(live, uuid, verdict)
+		return owner, verdict
 	}
 	token, ok := liveAccessToken(live)
 	if !ok {
@@ -151,8 +210,35 @@ func (e *Engine) resolveStore(ctx context.Context, s *store.Store, live cclink.B
 	// adopted again, and the account's only live grant would sit unadopted.
 	if id != "" && verdict != liveUnresolved && verdict != liveAdoptFailed {
 		e.remember(id, uuid)
+		e.recordNaming(live, uuid, verdict)
 	}
 	return owner, verdict
+}
+
+// recordNaming puts the oracle's answer about a login it leaves where it is
+// -- nobody's here, or a managed account's older generation -- where every
+// process reads it, unless it is there already.
+//
+// Such a login is still one no stored record matches, and every process's
+// token source holds stale stored logins while one sits in a store unnamed
+// (tokens.claudeCodeMayHold). The naming is what lifts that, so it cannot live
+// in this daemon's memory alone. It is checked on the memory path too: the
+// record forgets a naming the moment no store holds the login, the memory
+// keeps it for loginMemoryGrace, and a login back inside that grace would
+// otherwise be named here and held everywhere else for good. An adopted login
+// is matched by its stored record and needs no naming.
+func (e *Engine) recordNaming(live cclink.Blob, uuid string, verdict liveVerdict) {
+	if verdict != liveForeign && verdict != liveOwned {
+		return
+	}
+	id := cclink.LoginIdentity(live)
+	if id == "" {
+		return
+	}
+	if named, ok := e.oracleRecord().NamedLogin(store.LoginHash(id)); ok && named == uuid {
+		return
+	}
+	e.nameLogin(live, uuid)
 }
 
 // verdictFor turns the oracle's answer about live into a verdict, adopting
