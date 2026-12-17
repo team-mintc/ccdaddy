@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ccdad
+GenericName=Claude Code account switcher
+Comment=Show which Claude Code account is live and how much of each window is spent
+Exec=ccdad-desktop
+Icon=ccdad
+Terminal=false
+Categories=Utility;Development;
+StartupWMClass=ccdad

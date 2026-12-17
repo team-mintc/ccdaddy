@@ -55,6 +55,20 @@ must reference accounts by `uuid` or `alias`.
   `assets/desktop/README.md` names each file and `PROVENANCE.md` records how
   each was made.
 
+- **`ccdad-desktop`, a native window for Linux desktops.** A separate
+  program, built from its own Go module under `desktop/linux` so the `ccdad`
+  binary stays free of cgo, that shows the page `ccdad app-url` names in a
+  WebKitGTK window. `--mini` opens a 340x240 undecorated window that stays
+  above the others and comes back where it was left; a page asks to drag it
+  with `window.webkit.messageHandlers.ccdad.postMessage("drag")`. The window
+  stays on the origin `ccdad` gave it and hands any other web link to the
+  browser. It asks the `ccdad` next to it first and the one on `PATH` second.
+  `scripts/build-desktop-linux.sh` builds it for the machine it runs on
+  (amd64 or arm64, never across) into a tarball laid out as an install
+  prefix, with `ccdad.desktop` and the hicolor icons, and
+  `scripts/smoke-desktop-linux.sh` opens both windows under Xvfb against a
+  stub page.
+
 ### Changed
 
 - **The project now lives at
