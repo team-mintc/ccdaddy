@@ -37,7 +37,7 @@ func TestRelsignReachesTheShippedBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list -deps ./cmd/ccdad: %v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "github.com/Kweiza/ccdaddy/internal/relsign") {
+	if !strings.Contains(string(out), "github.com/team-mintc/ccdaddy/internal/relsign") {
 		t.Fatal("cmd/ccdad no longer imports internal/relsign, so the compiled binary no longer " +
 			"carries the pinned release key -- the README's \"Verifying the download\" bootstrap " +
 			"grep would fail silently again, the way it did before ccdad update existed")

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // A retry of an adoption that could not read the account's stored login knows

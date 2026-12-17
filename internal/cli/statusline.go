@@ -5,8 +5,8 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // statusLine is one line of the sectioned account table: what the line IS, and

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // `active` and `activeUuid` are Claude's, and they stay Claude's.

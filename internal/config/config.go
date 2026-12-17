@@ -30,11 +30,11 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/desktop"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/desktop"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // FileName is the config file's basename inside the ccdad store.

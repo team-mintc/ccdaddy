@@ -6,13 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // hoverEpoch is the clock every case below runs against, so "43% of a week

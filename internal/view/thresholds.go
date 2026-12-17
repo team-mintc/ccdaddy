@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // ThresholdsFor returns notices alongside the resolver so both CLI and TUI

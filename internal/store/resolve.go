@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // minUUIDPrefix is the shortest uuid prefix Resolve will accept. A switch

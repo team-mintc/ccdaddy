@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // A Codex account is not in the fleet a runway forecasts.

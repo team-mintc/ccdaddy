@@ -14,14 +14,14 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/codexusage"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/history"
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/codexusage"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // An empty store is exit 0: "no accounts yet" is a fact, not a failure, and the

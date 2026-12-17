@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclock"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/cclock"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // maxCredentialsSize matches Claude Code's own 1 MiB cap. A file over it is

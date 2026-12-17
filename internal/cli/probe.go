@@ -7,13 +7,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/switcher"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // A window that has never been spent against reports no reset time, so an

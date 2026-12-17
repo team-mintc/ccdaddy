@@ -9,7 +9,7 @@ import (
 // defaultBase is the origin install.sh already defaults to. It is spelled here
 // rather than assembled from a slug constant so that a reader of this file sees
 // the whole URL a release is fetched from.
-const defaultBase = "https://github.com/Kweiza/ccdaddy/releases"
+const defaultBase = "https://github.com/team-mintc/ccdaddy/releases"
 
 // BaseURL is where releases are fetched from, honouring the variable
 // install.sh and install.ps1 already read. It is one seam and not two: the

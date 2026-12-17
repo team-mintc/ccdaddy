@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // isolate points the store at a temporary directory, so a test never reads or

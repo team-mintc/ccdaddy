@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // codexBlobKey is the top-level key a Codex account's credential file holds,

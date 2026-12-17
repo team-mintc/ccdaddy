@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // A primary credit seat that also carries a weekly cap.

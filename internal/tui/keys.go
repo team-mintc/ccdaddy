@@ -7,7 +7,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 // KeyMap is every binding the dashboard answers to. The main-page bindings are

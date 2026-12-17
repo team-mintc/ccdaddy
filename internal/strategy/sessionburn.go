@@ -3,7 +3,7 @@ package strategy
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The session's burn rate, and the question it answers that no per-account rate

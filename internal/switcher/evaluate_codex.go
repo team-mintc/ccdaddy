@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexauth"
-	"github.com/Kweiza/ccdaddy/internal/codexproxy"
-	"github.com/Kweiza/ccdaddy/internal/codexswitch"
-	"github.com/Kweiza/ccdaddy/internal/config"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/codexauth"
+	"github.com/team-mintc/ccdaddy/internal/codexproxy"
+	"github.com/team-mintc/ccdaddy/internal/codexswitch"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // EvaluateCodex is the Codex lane's own pass over the store and the usage cache.

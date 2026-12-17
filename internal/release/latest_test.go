@@ -17,10 +17,10 @@ func TestLatestReadsTheRedirect(t *testing.T) {
 		location string
 		want     string // "" means the call must fail
 	}{
-		{"302", http.StatusFound, "/Kweiza/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
-		{"301", http.StatusMovedPermanently, "/Kweiza/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
-		{"307", http.StatusTemporaryRedirect, "/Kweiza/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
-		{"308", http.StatusPermanentRedirect, "/Kweiza/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
+		{"302", http.StatusFound, "/team-mintc/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
+		{"301", http.StatusMovedPermanently, "/team-mintc/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
+		{"307", http.StatusTemporaryRedirect, "/team-mintc/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
+		{"308", http.StatusPermanentRedirect, "/team-mintc/ccdaddy/releases/tag/v0.7.0", "v0.7.0"},
 		{"absolute location", http.StatusFound, "https://example.test/x/releases/tag/v1.2.3", "v1.2.3"},
 		{"a tag with no v is normalized", http.StatusFound, "/releases/tag/1.2.3", "v1.2.3"},
 		{"a prerelease tag", http.StatusFound, "/releases/tag/v1.2.3-rc.1", "v1.2.3-rc.1"},

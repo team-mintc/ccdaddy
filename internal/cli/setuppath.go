@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // `ccdad setup-path` is the other half of the installer's rule against editing

@@ -70,7 +70,7 @@ fi
 # The linker accepts an unmatched -X without a warning, so a wrong symbol path
 # here fails silently and the binary reports "dev". The package path must be
 # the full import path of internal/buildinfo, not main.
-stamp=github.com/Kweiza/ccdaddy/internal/buildinfo
+stamp=github.com/team-mintc/ccdaddy/internal/buildinfo
 ldflags="-s -w -X ${stamp}.Version=${version} -X ${stamp}.Commit=${commit}"
 
 targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"

@@ -1,10 +1,10 @@
 {
   "name": "ccdad",
   "version": "0.1.0",
-  "description": "Manage Claude Code accounts from a session. Requires the ccdad binary on PATH: https://github.com/Kweiza/ccdaddy",
+  "description": "Manage Claude Code accounts from a session. Requires the ccdad binary on PATH: https://github.com/team-mintc/ccdaddy",
   "author": { "name": "Kweiza", "url": "https://github.com/Kweiza" },
-  "homepage": "https://github.com/Kweiza/ccdaddy",
-  "repository": "https://github.com/Kweiza/ccdaddy",
+  "homepage": "https://github.com/team-mintc/ccdaddy",
+  "repository": "https://github.com/team-mintc/ccdaddy",
   "license": "MIT",
   "keywords": ["claude-code", "accounts", "oauth", "mcp"],
   "mcpServers": "./.mcp.json"

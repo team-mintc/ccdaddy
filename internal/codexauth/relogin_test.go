@@ -3,8 +3,8 @@ package codexauth
 import (
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 func codexBlob(refresh string) cclink.Blob {

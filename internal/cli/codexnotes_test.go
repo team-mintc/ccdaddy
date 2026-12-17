@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexswitch"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/codexswitch"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // Removing the account codex is served from has to clear the pointer, or the

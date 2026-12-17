@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
-	"github.com/Kweiza/ccdaddy/internal/cclock"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/cclock"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // withClaudeHome sandboxes Claude Code's credential home inside t.TempDir()

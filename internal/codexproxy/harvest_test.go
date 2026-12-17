@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // sink collects the samples the proxy harvests.

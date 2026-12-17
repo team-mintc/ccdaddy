@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // stubExecutable points the uninstaller at a binary of the test's own, so that

@@ -3,10 +3,10 @@
 package tui
 
 import (
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/theme"
-	"github.com/Kweiza/ccdaddy/internal/usage"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 const unreadable = view.Unreadable

@@ -18,7 +18,7 @@ stale, a test that passes for the wrong reason.
 ## Getting set up
 
 ```sh
-git clone https://github.com/Kweiza/ccdaddy
+git clone https://github.com/team-mintc/ccdaddy
 cd ccdaddy
 go build ./cmd/ccdad
 ```

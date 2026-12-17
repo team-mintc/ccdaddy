@@ -3,8 +3,8 @@ package cli
 import (
 	"context"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/tokens"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/tokens"
 )
 
 // freshenWith is the refresher every attended switch hands switcher.Execute.

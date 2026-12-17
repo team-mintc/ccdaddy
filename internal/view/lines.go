@@ -7,9 +7,9 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/release"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // HumanDuration renders a span at the scale a reader cares about. A reset

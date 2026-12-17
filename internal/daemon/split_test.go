@@ -11,12 +11,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/cclink/cclinktest"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The daemon's half of the 2026-11-10 incident: the keychain item and the

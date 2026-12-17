@@ -18,8 +18,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // A hand-rolled goroutine ticker piles up across an [A]dd -- the event loop is
@@ -176,8 +176,8 @@ func TestNothingInTheLoopEverFetches(t *testing.T) {
 		"time":                      true,
 		"charm.land/bubbles/v2/key": true,
 		"charm.land/bubbletea/v2":   true,
-		"github.com/Kweiza/ccdaddy/internal/theme": true,
-		"github.com/Kweiza/ccdaddy/internal/view":  true,
+		"github.com/team-mintc/ccdaddy/internal/theme": true,
+		"github.com/team-mintc/ccdaddy/internal/view":  true,
 	}
 	// Every name this package reaches for outside the pure list, one at a
 	// time. TailLog is the bounded log read -- the whole of this package's own

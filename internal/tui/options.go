@@ -4,8 +4,8 @@ import (
 	"io"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // Options is everything package cli injects. Nothing in package tui reads the

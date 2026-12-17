@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 )
 
 // Key is the one ccdad-owned top-level key in a Codex account's credential

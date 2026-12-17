@@ -7,12 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/credhome"
-	"github.com/Kweiza/ccdaddy/internal/theme"
-	"github.com/Kweiza/ccdaddy/internal/tui"
-	"github.com/Kweiza/ccdaddy/internal/usage"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/tui"
+	"github.com/team-mintc/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // runProgram is tui.Run, as a package var beside stdoutIsTTY and consoleVT --

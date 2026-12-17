@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
 )
 
 // serve stands up an origin, points CCDAD_BASE_URL at it, and returns a Client

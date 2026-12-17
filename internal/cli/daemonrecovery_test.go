@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // stubSuccessor records what the entrypoint asks for instead of detaching a

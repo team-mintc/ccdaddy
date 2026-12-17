@@ -18,7 +18,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/desktop"
+	"github.com/team-mintc/ccdaddy/internal/desktop"
 )
 
 // Available reports whether opening a browser is plausible on this machine.

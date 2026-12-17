@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
 )
 
 // refusingBody fails on the first read and remembers that it was read at all.

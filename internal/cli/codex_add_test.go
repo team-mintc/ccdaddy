@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexauth"
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/codexauth"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // codexJWT builds an id_token the way the issuer writes one. Nothing checks the

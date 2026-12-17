@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // remaining is how long is left of a window that is `share` of the way through

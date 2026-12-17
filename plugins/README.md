@@ -5,7 +5,7 @@ whose command is the `ccdad` binary — so the binary has to be on your PATH. If
 it is not, the plugin still installs and still reports as enabled; only
 `claude mcp list` says the server failed to connect.
 
-Install ccdad first: https://github.com/Kweiza/ccdaddy
+Install ccdad first: https://github.com/team-mintc/ccdaddy
 
 ## If you already ran `ccdad mcp install`
 

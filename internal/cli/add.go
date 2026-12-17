@@ -15,15 +15,15 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/Kweiza/ccdaddy/internal/browser"
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/credhome"
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/oauth"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/browser"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
 
 // pastePrompt is printed by the announcement and again after every unreadable

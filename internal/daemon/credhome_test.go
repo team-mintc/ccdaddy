@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
 )
 
 // The refusal that the whole item exists for: a daemon whose store is not the

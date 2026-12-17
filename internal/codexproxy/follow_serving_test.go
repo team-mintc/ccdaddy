@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
 )
 
 func TestExistingConversationUsesNewServingCredentialsOnItsNextRequest(t *testing.T) {

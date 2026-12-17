@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // The defect this exists to prevent, and it was reproduced before it was

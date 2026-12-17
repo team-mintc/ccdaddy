@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // cacheFor is how long a walk's answer stands in this process when it says the

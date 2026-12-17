@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // weekOnly is a verified Ultra seat: five_hour reads null, so the week is all it

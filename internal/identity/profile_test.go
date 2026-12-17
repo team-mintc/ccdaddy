@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 )
 
 func testClient(t *testing.T, h http.HandlerFunc) *Client {

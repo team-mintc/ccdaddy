@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // withCredentialHome points every credential path at a temp directory.

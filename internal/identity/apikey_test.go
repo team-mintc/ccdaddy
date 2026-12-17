@@ -3,8 +3,8 @@ package identity_test
 import (
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/identity"
 )
 
 // identity and cclink each spell the approval rule, because identity must not

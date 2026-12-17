@@ -9,10 +9,10 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/history"
-	"github.com/Kweiza/ccdaddy/internal/zone"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/zone"
 )
 
 // StatusSchemaVersion is the version stamped into every document this binary

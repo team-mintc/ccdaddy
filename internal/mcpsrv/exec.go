@@ -3,7 +3,7 @@ package mcpsrv
 import (
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // ReadOut is what every read tool returns.

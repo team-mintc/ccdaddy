@@ -2,7 +2,7 @@
 #
 # ccdad installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Kweiza/ccdaddy/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/team-mintc/ccdaddy/main/install.sh | bash
 #
 # Environment:
 #   CCDAD_INSTALL_DIR  where the binary goes (default: ~/.local/bin)
@@ -27,7 +27,7 @@
 
 set -euo pipefail
 
-REPO_SLUG=Kweiza/ccdaddy
+REPO_SLUG=team-mintc/ccdaddy
 BASE_URL=${CCDAD_BASE_URL:-https://github.com/$REPO_SLUG/releases}
 VERSION=${CCDAD_VERSION:-}
 

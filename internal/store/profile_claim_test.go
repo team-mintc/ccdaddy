@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/identity"
 )
 
 func TestOnlyOneConcurrentProfileLookupCanClaimAnAccount(t *testing.T) {

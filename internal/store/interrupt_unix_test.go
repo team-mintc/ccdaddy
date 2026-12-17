@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // Unix only, and a build tag rather than a runtime skip because syscall.Kill

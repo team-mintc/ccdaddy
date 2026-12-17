@@ -10,7 +10,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/forecast"
+	"github.com/team-mintc/ccdaddy/internal/forecast"
 )
 
 // Timestamp is the one absolute-time rendering in this repository, and the zone

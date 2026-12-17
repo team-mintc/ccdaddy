@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
 )
 
 // TestMain keeps every test in this package off the developer's own keychain:

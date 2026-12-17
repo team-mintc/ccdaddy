@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 )
 
 // The loop this guard exists to stop, in one test.

@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // Which invocations consult the console output code page, through the seam --

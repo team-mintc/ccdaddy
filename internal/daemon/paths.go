@@ -26,7 +26,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // The four basenames are exported so a reader that needs the NAME and not the

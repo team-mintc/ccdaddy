@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/browser"
+	"github.com/team-mintc/ccdaddy/internal/browser"
 )
 
 // DefaultLoginTimeout bounds a login attempt. Claude Code has no timeout at all;

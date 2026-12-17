@@ -109,7 +109,7 @@ func TestInstallPs1ReadsArchitew6432First(t *testing.T) {
 }
 
 func TestInstallPs1BuildsTheDownloadUrl(t *testing.T) {
-	const base = "https://github.com/Kweiza/ccdaddy/releases"
+	const base = "https://github.com/team-mintc/ccdaddy/releases"
 	for _, tc := range []struct{ version, want string }{
 		{"", base + "/latest/download"},
 		{"v1.2.3", base + "/download/v1.2.3"},

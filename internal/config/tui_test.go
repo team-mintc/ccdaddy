@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 // The two keys travel as WORDS and the loader has to read them as such. A

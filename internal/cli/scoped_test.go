@@ -10,10 +10,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // refusalMarker is the one sentence every scoped-session refusal carries. The

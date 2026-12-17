@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // The 2026-11-10 incident, as fixtures: a keychain write that LANDS and then

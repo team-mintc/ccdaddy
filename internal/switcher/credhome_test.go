@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
 )
 
 // standDown makes the claim answer "another store's engine is driving this

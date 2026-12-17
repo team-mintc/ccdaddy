@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink/cclinktest"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // The `--json` contract is one rule for the whole command tree: every read

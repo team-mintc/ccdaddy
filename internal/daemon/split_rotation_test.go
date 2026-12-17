@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // THE HOLD OUTLIVES A SECOND ROTATION. The oracle names G1 as u-1's newer

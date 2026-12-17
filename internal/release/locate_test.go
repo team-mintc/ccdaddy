@@ -50,7 +50,7 @@ func TestAssetNameCoversTheSixReleaseTargets(t *testing.T) {
 // pointable at one test origin rather than two.
 func TestBaseURLHonoursTheEnvironment(t *testing.T) {
 	t.Setenv("CCDAD_BASE_URL", "")
-	if got, want := BaseURL(), "https://github.com/Kweiza/ccdaddy/releases"; got != want {
+	if got, want := BaseURL(), "https://github.com/team-mintc/ccdaddy/releases"; got != want {
 		t.Errorf("BaseURL() = %q, want %q", got, want)
 	}
 	t.Setenv("CCDAD_BASE_URL", "http://127.0.0.1:1234/rel")
@@ -65,7 +65,7 @@ func TestBaseURLHonoursTheEnvironment(t *testing.T) {
 
 func TestDownloadBase(t *testing.T) {
 	for _, c := range []struct{ base, tag, want string }{
-		{"https://github.com/Kweiza/ccdaddy/releases", "v0.7.0", "https://github.com/Kweiza/ccdaddy/releases/download/v0.7.0"},
+		{"https://github.com/team-mintc/ccdaddy/releases", "v0.7.0", "https://github.com/team-mintc/ccdaddy/releases/download/v0.7.0"},
 		{"http://127.0.0.1:9/rel/", "v0.7.0", "http://127.0.0.1:9/rel/download/v0.7.0"},
 	} {
 		if got := DownloadBase(c.base, c.tag); got != c.want {

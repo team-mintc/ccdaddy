@@ -3,9 +3,9 @@ package usage
 import (
 	"encoding/json"
 	"errors"
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/cclock"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclock"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 	"os"
 	"path/filepath"
 	"reflect"

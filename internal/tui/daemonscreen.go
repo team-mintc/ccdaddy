@@ -7,10 +7,10 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
-	"github.com/Kweiza/ccdaddy/internal/theme"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // daemonScreen is the only place three facts can be told: whether a daemon

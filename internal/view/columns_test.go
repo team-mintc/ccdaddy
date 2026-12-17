@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 var colNow = time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)

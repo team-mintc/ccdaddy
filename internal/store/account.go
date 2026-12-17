@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // ClaudePrefix and CodexPrefix scope a display ordinal to its provider.

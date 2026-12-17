@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cli"
+	"github.com/team-mintc/ccdaddy/internal/cli"
 )
 
 // adviceCommand finds a ccdad command line the way a message writes one:

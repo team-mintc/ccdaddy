@@ -14,8 +14,8 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/forecast"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/forecast"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // The zone is part of the rendering, not part of the machine. A test that

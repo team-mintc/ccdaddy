@@ -30,7 +30,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // UsageURL is the quota endpoint.

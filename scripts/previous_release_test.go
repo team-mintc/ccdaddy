@@ -48,7 +48,7 @@ func previousRelease(t *testing.T, answers []ghAnswer, env []string, args ...str
 	cmd.Env = append([]string{
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + t.TempDir(),
-		"GH_REPO=Kweiza/ccdaddy",
+		"GH_REPO=team-mintc/ccdaddy",
 	}, env...)
 
 	var out, errOut bytes.Buffer
@@ -174,7 +174,7 @@ func TestPreviousReleaseAsksForOneUnpaginatedPage(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("gh was called %d times, want once: %v", len(calls), calls)
 	}
-	if !strings.Contains(calls[0], "repos/Kweiza/ccdaddy/releases?per_page=100") {
+	if !strings.Contains(calls[0], "repos/team-mintc/ccdaddy/releases?per_page=100") {
 		t.Errorf("gh was called with %q, want the releases list at per_page=100", calls[0])
 	}
 	if strings.Contains(calls[0], "--paginate") {

@@ -19,7 +19,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 )
 
 // The exit statuses `security` answers with, which this item speaks because

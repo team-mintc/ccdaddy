@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/history"
 )
 
 func at(s string) time.Time {

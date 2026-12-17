@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 )
 
 // This file models how Claude Code decides which OAuth-shaped credential a

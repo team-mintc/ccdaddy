@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // scoped builds one limits[] entry: a weekly cap the server scopes to a model or

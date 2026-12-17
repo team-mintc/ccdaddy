@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The interval is a RANGE, not a deadline. NewEngine wires math/rand's Float64

@@ -3,8 +3,8 @@ package config
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/desktop"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/desktop"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // defaultPreemptLead is how far ahead of a projected exhaustion the engine

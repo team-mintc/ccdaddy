@@ -3,7 +3,7 @@
     ccdad installer for Windows.
 
 .DESCRIPTION
-    irm https://raw.githubusercontent.com/Kweiza/ccdaddy/main/install.ps1 | iex
+    irm https://raw.githubusercontent.com/team-mintc/ccdaddy/main/install.ps1 | iex
 
     Targets Windows PowerShell 5.1, which is what a stock Windows has. Options
     come from the environment because `irm | iex` cannot pass arguments:
@@ -45,7 +45,7 @@ try {
     # .NET Core ignores this property; nothing to do and nothing to report.
 }
 
-$script:CcdadRepoSlug = 'Kweiza/ccdaddy'
+$script:CcdadRepoSlug = 'team-mintc/ccdaddy'
 
 function Test-CcdadOnWindows {
     # $IsWindows exists only in PowerShell 6+. Windows PowerShell 5.1 leaves it

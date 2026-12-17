@@ -9,12 +9,12 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
-	"github.com/Kweiza/ccdaddy/internal/cclock"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/oauth"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/cclock"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The engine's anti-flap state, on disk.

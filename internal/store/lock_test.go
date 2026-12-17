@@ -2,8 +2,8 @@ package store
 
 import (
 	"errors"
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 	"os"
 	"path/filepath"
 	"runtime"

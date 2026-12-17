@@ -4,10 +4,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
-	"github.com/Kweiza/ccdaddy/internal/switcher"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // TestTheSwitchLogLineSaysWhyAndNotOnlyWhat exists because a real incident was

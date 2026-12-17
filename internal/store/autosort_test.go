@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 func TestAutoSortUsesWeeklyResetsWithinEachProviderAndResolvesDisplayedIndexes(t *testing.T) {

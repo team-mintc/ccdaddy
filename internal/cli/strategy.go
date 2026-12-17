@@ -7,8 +7,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
-	engine "github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	engine "github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 var selectableStrategies = []string{"hover", "manual", "headroom", "consume-first"}

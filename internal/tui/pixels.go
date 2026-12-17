@@ -6,7 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 // The pixel chrome: a drawing stored one character per PIXEL and folded two

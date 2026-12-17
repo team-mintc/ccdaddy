@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/forecast"
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/forecast"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 var weekOnlyNow = time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)

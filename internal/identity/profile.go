@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 )
 
 const (

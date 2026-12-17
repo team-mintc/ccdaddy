@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // maxAcct is a five-hour account: a five_hour window at fivePct resetting in

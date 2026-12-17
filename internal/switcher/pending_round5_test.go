@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // Round 5: a call that took over an earlier pending switch never clears its

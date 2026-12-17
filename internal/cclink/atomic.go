@@ -3,7 +3,7 @@ package cclink
 import (
 	"os"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
 )
 
 // WriteFileAtomic writes data to path through a sibling temp file and a rename.

@@ -3,7 +3,7 @@ package strategy
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // hover is an ORDER, not a derivation.

@@ -12,7 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
 )
 
 // maxRedirects caps the hop chain. A real asset download is one hop —

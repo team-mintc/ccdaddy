@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
-	"github.com/Kweiza/ccdaddy/internal/codexproxy"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/codexproxy"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // The configured binary is the escape hatch for a machine where the walk

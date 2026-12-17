@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
 )
 
 const (

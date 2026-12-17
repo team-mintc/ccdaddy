@@ -5,8 +5,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
-	"github.com/Kweiza/ccdaddy/internal/mcpsrv"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/mcpsrv"
 )
 
 // newMCPCmd is the Model Context Protocol server under the name a client

@@ -111,7 +111,7 @@ func requireGreenCI(t *testing.T, answers []ghAnswer, env []string, args ...stri
 	cmd.Env = append([]string{
 		"PATH=" + binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + t.TempDir(),
-		"GH_REPO=Kweiza/ccdaddy",
+		"GH_REPO=team-mintc/ccdaddy",
 		// No test may sleep for the production defaults: thirty minutes of
 		// waiting is the behaviour under test, not a thing to sit through.
 		"CCDAD_CI_POLL=0",
@@ -154,7 +154,7 @@ func workflowRun(status, conclusion, url string) string {
 }
 
 func TestRequireGreenCIAcceptsASuccessfulRun(t *testing.T) {
-	green := workflowRuns(workflowRun("completed", "success", "https://github.com/Kweiza/ccdaddy/actions/runs/1"))
+	green := workflowRuns(workflowRun("completed", "success", "https://github.com/team-mintc/ccdaddy/actions/runs/1"))
 	out, code, calls := requireGreenCI(t, []ghAnswer{{body: green}}, nil, testSHA)
 
 	if code != 0 {
@@ -168,7 +168,7 @@ func TestRequireGreenCIAcceptsASuccessfulRun(t *testing.T) {
 	}
 	// The endpoint is the decision. `commits/<sha>/check-runs` would include
 	// the release workflow's own jobs and wait for itself.
-	want := "repos/Kweiza/ccdaddy/actions/workflows/ci.yml/runs?head_sha=" + testSHA
+	want := "repos/team-mintc/ccdaddy/actions/workflows/ci.yml/runs?head_sha=" + testSHA
 	if !strings.Contains(calls[0], want) {
 		t.Errorf("gh called with %q, want it to contain %q", calls[0], want)
 	}

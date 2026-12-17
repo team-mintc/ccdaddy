@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/history"
 )
 
 // f is a pointer to a float literal, which is how the tri-state limit is

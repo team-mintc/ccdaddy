@@ -5,7 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // freshRootExec builds a view.Exec that runs one ccdad command through a fresh

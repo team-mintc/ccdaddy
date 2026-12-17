@@ -33,8 +33,8 @@ package forecast
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/history"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The span a rate is measured over is history.MeasuredSpan, and this package

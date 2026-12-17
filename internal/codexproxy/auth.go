@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
 )
 
 // authTTL is how long a launch that answered valid is trusted without asking

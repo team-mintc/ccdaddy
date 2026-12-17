@@ -39,8 +39,8 @@ import (
 
 	"github.com/gofrs/flock"
 
-	"github.com/Kweiza/ccdaddy/internal/atomicfile"
-	"github.com/Kweiza/ccdaddy/internal/winerr"
+	"github.com/team-mintc/ccdaddy/internal/atomicfile"
+	"github.com/team-mintc/ccdaddy/internal/winerr"
 )
 
 const (

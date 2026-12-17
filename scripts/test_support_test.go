@@ -23,7 +23,7 @@ func TestNoTestSupportPackageIsLinkedIntoTheBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("go list -deps ../cmd/ccdad: %v", err)
 	}
-	const module = "github.com/Kweiza/ccdaddy/"
+	const module = "github.com/team-mintc/ccdaddy/"
 	for _, pkg := range strings.Fields(string(out)) {
 		if !strings.HasPrefix(pkg, module) {
 			continue

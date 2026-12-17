@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
 )
 
 // The identity oracle's memory, and the line said once per login store, are

@@ -4,7 +4,7 @@ package strategy
 import (
 	"math"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The credit gate.

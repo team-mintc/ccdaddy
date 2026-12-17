@@ -87,7 +87,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // PackageName is the npm package every era of Claude Code ships under. It is

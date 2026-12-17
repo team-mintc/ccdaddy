@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"io"
 	"strings"
 )

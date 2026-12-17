@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/release"
 )
 
 // The size floor exists three times in this repository, for the reason the

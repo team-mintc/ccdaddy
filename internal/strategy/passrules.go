@@ -1,6 +1,6 @@
 package strategy
 
-import "github.com/Kweiza/ccdaddy/internal/usage"
+import "github.com/team-mintc/ccdaddy/internal/usage"
 
 // Hover and the configured strategies measure an account on the same levels
 // (HeadroomFor) and project the same runway (runwayOf). They differ in what

@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
 )
 
 // NewRootCmd builds the ccdad command tree. It is a constructor rather than a

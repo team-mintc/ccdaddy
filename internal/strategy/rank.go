@@ -4,8 +4,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The ranking axis. This is the decision the whole product exists to make, and

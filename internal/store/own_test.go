@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // three accounts, so a partition has a middle to get wrong.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 )
 
 // The Windows half of `ccdad update`, executed against images Windows has

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // Lock parameters, verbatim from Claude Code 2.1.238. Do not shorten them:

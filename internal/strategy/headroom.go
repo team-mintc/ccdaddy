@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/identity"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // Headroom is how much of an account's BINDING window is left, and how far that

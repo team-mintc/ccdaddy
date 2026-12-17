@@ -4,8 +4,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // A SPLIT LOGIN is Claude Code's two login stores, or ccdad's record of which

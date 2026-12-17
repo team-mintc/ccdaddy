@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // pollRecorder is the set of tokens the fake fetcher was asked for.

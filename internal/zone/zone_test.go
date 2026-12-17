@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/zone"
+	"github.com/team-mintc/ccdaddy/internal/zone"
 )
 
 var (

@@ -5,7 +5,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security vulnerability
-    url: https://github.com/Kweiza/ccdaddy/security/advisories/new
+    url: https://github.com/team-mintc/ccdaddy/security/advisories/new
     about: >-
       ccdad holds live OAuth refresh tokens and API keys. Report anything that
       could expose them privately, not in an issue. See SECURITY.md.

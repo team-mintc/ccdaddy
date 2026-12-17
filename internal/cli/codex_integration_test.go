@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/codexlaunch"
-	"github.com/Kweiza/ccdaddy/internal/codexproxy"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/codexlaunch"
+	"github.com/team-mintc/ccdaddy/internal/codexproxy"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // seenRequest is what the fake upstream recorded about one arrival.

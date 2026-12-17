@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
 
 // bothLogins is what a message about an empty fleet has to hand over. Neither

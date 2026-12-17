@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 func f(v float64) *float64 { return &v }

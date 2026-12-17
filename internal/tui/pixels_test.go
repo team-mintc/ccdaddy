@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 // probeGrid is four cells wide and one terminal row tall, and its four columns

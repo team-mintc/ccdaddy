@@ -1,6 +1,6 @@
 package strategy
 
-import "github.com/Kweiza/ccdaddy/internal/usage"
+import "github.com/team-mintc/ccdaddy/internal/usage"
 
 // The hover order: a rung, then the soonest weekly reset, then the uuid.
 //

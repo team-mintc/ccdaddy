@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/oauth"
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
 )
 
 const (

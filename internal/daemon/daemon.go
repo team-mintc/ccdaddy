@@ -10,15 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/codexauth"
-	"github.com/Kweiza/ccdaddy/internal/codexproxy"
-	"github.com/Kweiza/ccdaddy/internal/codexusage"
-	"github.com/Kweiza/ccdaddy/internal/credhome"
-	"github.com/Kweiza/ccdaddy/internal/release"
-	"github.com/Kweiza/ccdaddy/internal/store"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/codexauth"
+	"github.com/team-mintc/ccdaddy/internal/codexproxy"
+	"github.com/team-mintc/ccdaddy/internal/codexusage"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // Options configures the daemon process.

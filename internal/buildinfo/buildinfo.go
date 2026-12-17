@@ -4,7 +4,7 @@ package buildinfo
 import "runtime/debug"
 
 // Version and Commit are overridden at build time with
-// -ldflags "-X github.com/Kweiza/ccdaddy/internal/buildinfo.Version=1.2.3".
+// -ldflags "-X github.com/team-mintc/ccdaddy/internal/buildinfo.Version=1.2.3".
 var (
 	Version = "dev"
 	Commit  = ""

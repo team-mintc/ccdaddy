@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/oauth"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 )
 
 // login is a credential Claude Code would authenticate with.

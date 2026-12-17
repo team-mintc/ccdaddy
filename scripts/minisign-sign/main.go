@@ -32,7 +32,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/relsign"
+	"github.com/team-mintc/ccdaddy/internal/relsign"
 )
 
 const secretEnvVar = "MINISIGN_SECRET_KEY"

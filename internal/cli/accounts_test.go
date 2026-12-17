@@ -7,7 +7,7 @@ import (
 
 	"github.com/gofrs/flock"
 
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 func TestStatusKeepsDisabledAccountsVisibleAndLabelsThem(t *testing.T) {

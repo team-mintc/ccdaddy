@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/release"
 )
 
 // The rules for reading sha256sums.txt exist three times in this repository: in

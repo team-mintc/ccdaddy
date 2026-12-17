@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // Anti-flap, and the gate order the credit gate puts around it.

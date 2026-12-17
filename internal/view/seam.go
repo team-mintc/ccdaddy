@@ -5,9 +5,9 @@ import (
 	"math"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/forecast"
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/forecast"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // Exec runs one ccdad command through a FRESH cobra root and reports what it

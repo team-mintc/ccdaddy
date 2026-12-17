@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/winerr"
+	"github.com/team-mintc/ccdaddy/internal/winerr"
 )
 
 // replaceAttempts and the backoff bounds exist for Windows, where antivirus

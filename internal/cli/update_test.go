@@ -23,11 +23,11 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
-	"github.com/Kweiza/ccdaddy/internal/credhome"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/release"
-	"github.com/Kweiza/ccdaddy/internal/relsign"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/credhome"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/relsign"
 )
 
 // ------------------------------------------------------------- the fixtures

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // home points CCDAD_HOME at a temp directory. Execute stamps the cooldown
@@ -402,9 +402,9 @@ func TestTheCodexSwitchCannotReachClaudesSwitcher(t *testing.T) {
 		t.Fatalf("go list -deps: %v\n%s", err, out)
 	}
 	forbidden := []string{
-		"github.com/Kweiza/ccdaddy/internal/cclink",
-		"github.com/Kweiza/ccdaddy/internal/switcher",
-		"github.com/Kweiza/ccdaddy/internal/store",
+		"github.com/team-mintc/ccdaddy/internal/cclink",
+		"github.com/team-mintc/ccdaddy/internal/switcher",
+		"github.com/team-mintc/ccdaddy/internal/store",
 	}
 	for _, dep := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		for _, bad := range forbidden {

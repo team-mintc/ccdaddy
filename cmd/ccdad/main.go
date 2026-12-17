@@ -4,7 +4,7 @@ package main
 import (
 	"os"
 
-	"github.com/Kweiza/ccdaddy/internal/cli"
+	"github.com/team-mintc/ccdaddy/internal/cli"
 )
 
 func main() {

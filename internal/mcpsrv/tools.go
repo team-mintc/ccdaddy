@@ -3,7 +3,7 @@ package mcpsrv
 import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/Kweiza/ccdaddy/internal/view"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // Register adds every ccdad tool.

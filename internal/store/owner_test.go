@@ -3,8 +3,8 @@ package store
 import (
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/cclink"
-	"github.com/Kweiza/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/provider"
 )
 
 // A Codex row's history names nobody, for the reason its stored blob does

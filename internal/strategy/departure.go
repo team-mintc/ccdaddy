@@ -3,7 +3,7 @@ package strategy
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The one fact the hover order has to remember: which accounts the engine left

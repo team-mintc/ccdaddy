@@ -16,13 +16,13 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/Kweiza/ccdaddy/internal/buildinfo"
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
-	"github.com/Kweiza/ccdaddy/internal/daemon"
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/release"
-	"github.com/Kweiza/ccdaddy/internal/relsign"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/release"
+	"github.com/team-mintc/ccdaddy/internal/relsign"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 // releaseKeys is the trust root this build verifies against.
@@ -476,7 +476,7 @@ func runUpdate(cmd *cobra.Command, opts updateOptions) error {
 		return rep.emit(cmd, opts.asJSON, updateReasonCode("shape"), "shape",
 			fmt.Sprintf("The checksum file for %s carries no checksums at all, so ccdad will not install it. "+
 				"It came correctly signed, which makes this worse rather than better. "+
-				"Check https://github.com/Kweiza/ccdaddy/releases, and read the file yourself — "+
+				"Check https://github.com/team-mintc/ccdaddy/releases, and read the file yourself — "+
 				"\"Verifying the download\" in the project's README has the commands.", want.Tag()))
 	}
 
@@ -488,7 +488,7 @@ func runUpdate(cmd *cobra.Command, opts updateOptions) error {
 	if !listed {
 		return rep.emit(cmd, opts.asJSON, updateReasonCode("not-listed"), "not-listed",
 			fmt.Sprintf("Release %s does not publish %s, so there is nothing here for this machine. "+
-				"Check https://github.com/Kweiza/ccdaddy/releases for what it does carry.", want.Tag(), asset))
+				"Check https://github.com/team-mintc/ccdaddy/releases for what it does carry.", want.Tag(), asset))
 	}
 
 	// Step 14, and its POSITION is the whole of it. A --check that answered
@@ -896,7 +896,7 @@ func (a stagedAsset) replaceInto(target string) error {
 // link, handing the user a 404.
 const updateDistrust = "This release cannot be trusted, and re-running the installer would not help: " +
 	"the installers check checksums and not signatures. Take it up at " +
-	"https://github.com/Kweiza/ccdaddy/releases before installing anything from it."
+	"https://github.com/team-mintc/ccdaddy/releases before installing anything from it."
 
 // updateVerifyFailure maps a verification failure to its reason and the remedy
 // the user is given.

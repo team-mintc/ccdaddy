@@ -2,8 +2,8 @@ package cli
 
 import (
 	"encoding/json"
-	"github.com/Kweiza/ccdaddy/internal/config"
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 	"os"
 	"path/filepath"
 	"runtime"

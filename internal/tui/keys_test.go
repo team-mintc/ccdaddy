@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/Kweiza/ccdaddy/internal/theme"
+	"github.com/team-mintc/ccdaddy/internal/theme"
 )
 
 func TestTheKeybarWrapsWithoutDroppingAMainPageCommand(t *testing.T) {

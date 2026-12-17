@@ -3,8 +3,8 @@ package config
 import (
 	"strings"
 
-	"github.com/Kweiza/ccdaddy/internal/desktop"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/desktop"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The key namespace, in one table.

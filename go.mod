@@ -1,4 +1,4 @@
-module github.com/Kweiza/ccdaddy
+module github.com/team-mintc/ccdaddy
 
 go 1.26.7
 

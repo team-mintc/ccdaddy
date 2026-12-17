@@ -391,7 +391,7 @@ func TestALinkDefinitionAddedInsideAReleasedSectionMovesNoDigest(t *testing.T) {
 	before := digestsByVersion(sections)
 
 	edited := splice(t, body, "## [0.7.0]",
-		"[0.0.1]: https://github.com/Kweiza/ccdaddy/releases/tag/v0.0.1")
+		"[0.0.1]: https://github.com/team-mintc/ccdaddy/releases/tag/v0.0.1")
 	after := digestsByVersion(releasedSections(edited))
 
 	for _, s := range sections {

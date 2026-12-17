@@ -13,7 +13,7 @@ documented limitations, so you can tell quickly which one you have.
 
 **Do not open a public issue.** Use GitHub's private reporting:
 
-<https://github.com/Kweiza/ccdaddy/security/advisories/new>
+<https://github.com/team-mintc/ccdaddy/security/advisories/new>
 
 That gives us a private thread on this repository, so nothing is disclosed
 until there is something to install.
@@ -121,7 +121,7 @@ Every release also carries a keyless build-provenance attestation, so you can
 check that a binary came out of this repository's own workflow:
 
 ```
-gh attestation verify ccdad-linux-amd64 --repo Kweiza/ccdaddy
+gh attestation verify ccdad-linux-amd64 --repo team-mintc/ccdaddy
 ```
 
 If you obtained a `ccdad` binary anywhere other than this repository's releases

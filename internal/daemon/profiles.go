@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/provider"
-	"github.com/Kweiza/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/provider"
+	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
 func (e *Engine) profileDue(a store.Account, now time.Time) bool {

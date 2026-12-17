@@ -13,9 +13,9 @@
 low. Its terminal dashboard brings account status, usage windows, reset times,
 switching policy, and capacity forecasts into one view.
 
-[![ci](https://github.com/Kweiza/ccdaddy/actions/workflows/ci.yml/badge.svg)](https://github.com/Kweiza/ccdaddy/actions/workflows/ci.yml)
-[![release](https://img.shields.io/github/v/release/Kweiza/ccdaddy?sort=semver)](https://github.com/Kweiza/ccdaddy/releases)
-[![license](https://img.shields.io/github/license/Kweiza/ccdaddy)](LICENSE)
+[![ci](https://github.com/team-mintc/ccdaddy/actions/workflows/ci.yml/badge.svg)](https://github.com/team-mintc/ccdaddy/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/team-mintc/ccdaddy?sort=semver)](https://github.com/team-mintc/ccdaddy/releases)
+[![license](https://img.shields.io/github/license/team-mintc/ccdaddy)](LICENSE)
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -56,7 +56,7 @@ they do not require Go or Node.js to run.
 **macOS and Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Kweiza/ccdaddy/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/team-mintc/ccdaddy/main/install.sh | bash
 ```
 
 The default destination is `~/.local/bin`. If it is not on your PATH yet:
@@ -70,7 +70,7 @@ Open a new terminal after changing shell startup files.
 **Windows — PowerShell 5.1 or newer**
 
 ```powershell
-irm https://raw.githubusercontent.com/Kweiza/ccdaddy/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/team-mintc/ccdaddy/main/install.ps1 | iex
 ```
 
 On older PowerShell 5.1 hosts, enable TLS 1.2 first if the download fails:
@@ -105,6 +105,8 @@ ccdad update --version v0.24.0   # select a specific release, including a downgr
 
 `ccdad update` verifies signed checksums, checks the downloaded binary, and
 restarts the daemon if one was running. It has no verification-bypass option.
+Releases older than the move to this repository are signed with a retired key,
+so `--version` can select only releases published here.
 Package-manager installations must be upgraded through their package manager.
 
 The updater keeps the architecture of the running binary. Re-run the installer
@@ -128,7 +130,7 @@ command. Check that the signed trusted comment names the release you intended
 to download. An attestation can be checked independently:
 
 ```sh
-gh attestation verify ccdad-linux-amd64 --repo Kweiza/ccdaddy
+gh attestation verify ccdad-linux-amd64 --repo team-mintc/ccdaddy
 ```
 
 ### Removing it
@@ -1005,7 +1007,7 @@ exports. Report security issues through [SECURITY.md](SECURITY.md).
 ## Building from source
 
 ```sh
-git clone https://github.com/Kweiza/ccdaddy
+git clone https://github.com/team-mintc/ccdaddy
 cd ccdaddy
 go build ./cmd/ccdad
 scripts/ci.sh all
@@ -1016,7 +1018,7 @@ scripts/ci.sh all
 six target builds without cgo, citation checks, and plugin validation when the
 Claude CLI is available. GitHub CI runs tests on Linux, macOS, and Windows.
 
-`go install github.com/Kweiza/ccdaddy/cmd/ccdad@latest` also builds a binary, but
+`go install github.com/team-mintc/ccdaddy/cmd/ccdad@latest` also builds a binary, but
 without the release version stamp. Use published releases for automatic version
 comparison and `ccdad update`. Release binaries include the required license
 notices and signed checksum metadata.

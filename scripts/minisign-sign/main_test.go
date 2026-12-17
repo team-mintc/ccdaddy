@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/relsign"
+	"github.com/team-mintc/ccdaddy/internal/relsign"
 )
 
 func noEnv(string) string { return "" }

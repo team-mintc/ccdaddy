@@ -4,7 +4,7 @@ Notable changes, in the format of [Keep a Changelog](https://keepachangelog.com/
 following [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Per-release notes are also generated on the
-[releases page](https://github.com/Kweiza/ccdaddy/releases) from the commit
+[releases page](https://github.com/team-mintc/ccdaddy/releases) from the commit
 history; this file is the shorter, human-grouped view, and it is where anything
 that would surprise an upgrader gets written down.
 
@@ -28,6 +28,19 @@ must reference accounts by `uuid` or `alias`.
   the detection. `ccdad doctor` gains a `desktop` row with the verdict and its
   reason; it is `ok` or `skipped`, never a failure. Nothing uses the verdict
   yet: no window, tray icon or listening port is added in this release.
+
+### Changed
+
+- **The project now lives at
+  [github.com/team-mintc/ccdaddy](https://github.com/team-mintc/ccdaddy).**
+  The Go module path, the release and update URLs, the install scripts and
+  the plugin manifests all name it. Release signatures are made with a new
+  minisign key: `ccdaddy.pub` has changed (key id `295C58CCA666FA68`), and
+  this build trusts only that key, so verify a download against the
+  `ccdaddy.pub` in this tree rather than a copy saved earlier. An installed
+  ccdad from an earlier release does not see releases published here: re-run
+  the install script once to move it. For the same reason `ccdad update
+  --version` and `CCDAD_VERSION` can select only releases published here.
 
 ## [0.31.0] — 2026-11-12
 
@@ -4375,53 +4388,53 @@ one, pin it — see the README's *Installing a specific version*.
   enforced `sha256sums.txt`, a keyless build-provenance attestation, and both
   installers.
 
-[Unreleased]: https://github.com/Kweiza/ccdaddy/compare/v0.31.0...HEAD
-[0.31.0]: https://github.com/Kweiza/ccdaddy/compare/v0.30.1...v0.31.0
-[0.30.1]: https://github.com/Kweiza/ccdaddy/compare/v0.30.0...v0.30.1
-[0.30.0]: https://github.com/Kweiza/ccdaddy/compare/v0.29.2...v0.30.0
-[0.29.2]: https://github.com/Kweiza/ccdaddy/compare/v0.29.1...v0.29.2
-[0.29.1]: https://github.com/Kweiza/ccdaddy/compare/v0.29.0...v0.29.1
-[0.29.0]: https://github.com/Kweiza/ccdaddy/compare/v0.28.0...v0.29.0
-[0.28.0]: https://github.com/Kweiza/ccdaddy/compare/v0.27.0...v0.28.0
-[0.27.0]: https://github.com/Kweiza/ccdaddy/compare/v0.26.0...v0.27.0
-[0.26.0]: https://github.com/Kweiza/ccdaddy/compare/v0.25.0...v0.26.0
-[0.25.0]: https://github.com/Kweiza/ccdaddy/compare/v0.24.0...v0.25.0
-[0.24.0]: https://github.com/Kweiza/ccdaddy/compare/v0.23.0...v0.24.0
-[0.23.0]: https://github.com/Kweiza/ccdaddy/compare/v0.22.1...v0.23.0
-[0.22.1]: https://github.com/Kweiza/ccdaddy/compare/v0.22.0...v0.22.1
-[0.22.0]: https://github.com/Kweiza/ccdaddy/compare/v0.21.0...v0.22.0
-[0.21.0]: https://github.com/Kweiza/ccdaddy/compare/v0.20.0...v0.21.0
-[0.19.0]: https://github.com/Kweiza/ccdaddy/compare/v0.18.0...v0.19.0
-[0.18.0]: https://github.com/Kweiza/ccdaddy/compare/v0.17.0...v0.18.0
-[0.17.0]: https://github.com/Kweiza/ccdaddy/compare/v0.16.0...v0.17.0
-[0.16.0]: https://github.com/Kweiza/ccdaddy/compare/v0.15.0...v0.16.0
-[0.15.0]: https://github.com/Kweiza/ccdaddy/compare/v0.14.0...v0.15.0
-[0.14.0]: https://github.com/Kweiza/ccdaddy/compare/v0.13.0...v0.14.0
-[0.13.0]: https://github.com/Kweiza/ccdaddy/compare/v0.12.0...v0.13.0
-[0.12.0]: https://github.com/Kweiza/ccdaddy/compare/v0.11.0...v0.12.0
-[0.11.0]: https://github.com/Kweiza/ccdaddy/compare/v0.10.1...v0.11.0
-[0.10.1]: https://github.com/Kweiza/ccdaddy/compare/v0.10.0...v0.10.1
-[0.10.0]: https://github.com/Kweiza/ccdaddy/compare/v0.9.10...v0.10.0
-[0.9.10]: https://github.com/Kweiza/ccdaddy/compare/v0.9.9...v0.9.10
-[0.9.9]: https://github.com/Kweiza/ccdaddy/compare/v0.9.8...v0.9.9
-[0.9.8]: https://github.com/Kweiza/ccdaddy/compare/v0.9.7...v0.9.8
-[0.9.7]: https://github.com/Kweiza/ccdaddy/compare/v0.9.6...v0.9.7
-[0.9.6]: https://github.com/Kweiza/ccdaddy/compare/v0.9.5...v0.9.6
-[0.9.5]: https://github.com/Kweiza/ccdaddy/compare/v0.9.4...v0.9.5
-[0.9.4]: https://github.com/Kweiza/ccdaddy/compare/v0.9.3...v0.9.4
-[0.9.3]: https://github.com/Kweiza/ccdaddy/compare/v0.9.2...v0.9.3
-[0.9.2]: https://github.com/Kweiza/ccdaddy/compare/v0.9.1...v0.9.2
-[0.9.1]: https://github.com/Kweiza/ccdaddy/compare/v0.9.0...v0.9.1
-[0.9.0]: https://github.com/Kweiza/ccdaddy/compare/v0.8.0...v0.9.0
-[0.8.0]: https://github.com/Kweiza/ccdaddy/compare/v0.7.0...v0.8.0
-[0.7.0]: https://github.com/Kweiza/ccdaddy/compare/v0.6.1...v0.7.0
-[0.6.1]: https://github.com/Kweiza/ccdaddy/compare/v0.6.0...v0.6.1
-[0.6.0]: https://github.com/Kweiza/ccdaddy/compare/v0.5.0...v0.6.0
-[0.5.0]: https://github.com/Kweiza/ccdaddy/compare/v0.4.2...v0.5.0
-[0.4.2]: https://github.com/Kweiza/ccdaddy/compare/v0.4.1...v0.4.2
-[0.4.1]: https://github.com/Kweiza/ccdaddy/compare/v0.4.0...v0.4.1
-[0.4.0]: https://github.com/Kweiza/ccdaddy/compare/v0.3.0...v0.4.0
-[0.3.0]: https://github.com/Kweiza/ccdaddy/compare/v0.2.0...v0.3.0
-[0.2.0]: https://github.com/Kweiza/ccdaddy/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/Kweiza/ccdaddy/compare/v0.1.0-rc1...v0.1.0
-[0.1.0-rc1]: https://github.com/Kweiza/ccdaddy/releases/tag/v0.1.0-rc1
+[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/team-mintc/ccdaddy/compare/v0.30.1...v0.31.0
+[0.30.1]: https://github.com/team-mintc/ccdaddy/compare/v0.30.0...v0.30.1
+[0.30.0]: https://github.com/team-mintc/ccdaddy/compare/v0.29.2...v0.30.0
+[0.29.2]: https://github.com/team-mintc/ccdaddy/compare/v0.29.1...v0.29.2
+[0.29.1]: https://github.com/team-mintc/ccdaddy/compare/v0.29.0...v0.29.1
+[0.29.0]: https://github.com/team-mintc/ccdaddy/compare/v0.28.0...v0.29.0
+[0.28.0]: https://github.com/team-mintc/ccdaddy/compare/v0.27.0...v0.28.0
+[0.27.0]: https://github.com/team-mintc/ccdaddy/compare/v0.26.0...v0.27.0
+[0.26.0]: https://github.com/team-mintc/ccdaddy/compare/v0.25.0...v0.26.0
+[0.25.0]: https://github.com/team-mintc/ccdaddy/compare/v0.24.0...v0.25.0
+[0.24.0]: https://github.com/team-mintc/ccdaddy/compare/v0.23.0...v0.24.0
+[0.23.0]: https://github.com/team-mintc/ccdaddy/compare/v0.22.1...v0.23.0
+[0.22.1]: https://github.com/team-mintc/ccdaddy/compare/v0.22.0...v0.22.1
+[0.22.0]: https://github.com/team-mintc/ccdaddy/compare/v0.21.0...v0.22.0
+[0.21.0]: https://github.com/team-mintc/ccdaddy/compare/v0.20.0...v0.21.0
+[0.19.0]: https://github.com/team-mintc/ccdaddy/compare/v0.18.0...v0.19.0
+[0.18.0]: https://github.com/team-mintc/ccdaddy/compare/v0.17.0...v0.18.0
+[0.17.0]: https://github.com/team-mintc/ccdaddy/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/team-mintc/ccdaddy/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/team-mintc/ccdaddy/compare/v0.14.0...v0.15.0
+[0.14.0]: https://github.com/team-mintc/ccdaddy/compare/v0.13.0...v0.14.0
+[0.13.0]: https://github.com/team-mintc/ccdaddy/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/team-mintc/ccdaddy/compare/v0.11.0...v0.12.0
+[0.11.0]: https://github.com/team-mintc/ccdaddy/compare/v0.10.1...v0.11.0
+[0.10.1]: https://github.com/team-mintc/ccdaddy/compare/v0.10.0...v0.10.1
+[0.10.0]: https://github.com/team-mintc/ccdaddy/compare/v0.9.10...v0.10.0
+[0.9.10]: https://github.com/team-mintc/ccdaddy/compare/v0.9.9...v0.9.10
+[0.9.9]: https://github.com/team-mintc/ccdaddy/compare/v0.9.8...v0.9.9
+[0.9.8]: https://github.com/team-mintc/ccdaddy/compare/v0.9.7...v0.9.8
+[0.9.7]: https://github.com/team-mintc/ccdaddy/compare/v0.9.6...v0.9.7
+[0.9.6]: https://github.com/team-mintc/ccdaddy/compare/v0.9.5...v0.9.6
+[0.9.5]: https://github.com/team-mintc/ccdaddy/compare/v0.9.4...v0.9.5
+[0.9.4]: https://github.com/team-mintc/ccdaddy/compare/v0.9.3...v0.9.4
+[0.9.3]: https://github.com/team-mintc/ccdaddy/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/team-mintc/ccdaddy/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/team-mintc/ccdaddy/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/team-mintc/ccdaddy/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/team-mintc/ccdaddy/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/team-mintc/ccdaddy/compare/v0.6.1...v0.7.0
+[0.6.1]: https://github.com/team-mintc/ccdaddy/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/team-mintc/ccdaddy/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/team-mintc/ccdaddy/compare/v0.4.2...v0.5.0
+[0.4.2]: https://github.com/team-mintc/ccdaddy/compare/v0.4.1...v0.4.2
+[0.4.1]: https://github.com/team-mintc/ccdaddy/compare/v0.4.0...v0.4.1
+[0.4.0]: https://github.com/team-mintc/ccdaddy/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/team-mintc/ccdaddy/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/team-mintc/ccdaddy/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/team-mintc/ccdaddy/compare/v0.1.0-rc1...v0.1.0
+[0.1.0-rc1]: https://github.com/team-mintc/ccdaddy/releases/tag/v0.1.0-rc1

@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
 )
 
 // unknownLimitFor is how long an account is held out when a 429 said nothing

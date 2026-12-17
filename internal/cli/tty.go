@@ -6,7 +6,7 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/daemon"
 )
 
 // stdoutIsTTY reports whether this process's stdout is a terminal. It is a

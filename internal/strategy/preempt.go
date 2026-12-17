@@ -3,8 +3,8 @@ package strategy
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/pollpolicy"
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The pre-emptive switch: the move that has to happen before the next reading,

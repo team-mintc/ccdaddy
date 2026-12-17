@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/codexauth"
+	"github.com/team-mintc/ccdaddy/internal/codexauth"
 )
 
 // refreshTimeout bounds a grant exchange that has been detached from the

@@ -5,7 +5,7 @@
   "plugins": [
     { "name": "ccdad",
       "source": "./plugins",
-      "description": "Manage Claude Code accounts from a session. Requires the ccdad binary on PATH: https://github.com/Kweiza/ccdaddy",
+      "description": "Manage Claude Code accounts from a session. Requires the ccdad binary on PATH: https://github.com/team-mintc/ccdaddy",
       "category": "productivity" }
   ]
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/config"
 )
 
 func TestThePublicCommandTreeHasOneStrategyAndOneStatusSurface(t *testing.T) {

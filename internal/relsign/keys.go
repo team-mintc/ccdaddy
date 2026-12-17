@@ -22,8 +22,11 @@ import (
 //
 // Rotation is a LIST, not a swap. A release ships a build carrying both the old
 // key and the new one; only once enough of the fleet is on that build does a
-// later release drop the old key and sign with the new one alone.
-const publicKeys = "RWQK6tfAhUXwnOHpNCIXckioTq9R0GZG9V+bdf4pEgpmsBd10em0AVhl"
+// later release drop the old key and sign with the new one alone. The one
+// exception is a move to a new release URL: a build carrying the old key looks
+// for releases at the old URL and never sees one published at the new, so
+// there is no fleet a transitional build could carry, and the key is swapped.
+const publicKeys = "RWRo+mamzFhcKX/wtHDX4+PupOOCk57YHADHlyIMe65uvJpljrfc9h2i"
 
 var parsedKeys = mustParseKeys(publicKeys)
 

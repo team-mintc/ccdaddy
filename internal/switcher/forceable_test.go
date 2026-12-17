@@ -3,7 +3,7 @@ package switcher
 import (
 	"testing"
 
-	"github.com/Kweiza/ccdaddy/internal/strategy"
+	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
 
 // Under hover the move --force may take is the one a hold named (Plan.Held),

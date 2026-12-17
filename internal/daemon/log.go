@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/winerr"
+	"github.com/team-mintc/ccdaddy/internal/winerr"
 )
 
 // daemon.log's size policy. The tick loop rotates daemon.log "if large", which

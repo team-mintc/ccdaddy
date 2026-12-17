@@ -1,6 +1,6 @@
 package strategy
 
-import "github.com/Kweiza/ccdaddy/internal/usage"
+import "github.com/team-mintc/ccdaddy/internal/usage"
 
 // Thresholds is every threshold one ranking pass may consult, in one value.
 //

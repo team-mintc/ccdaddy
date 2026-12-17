@@ -24,15 +24,15 @@ import (
 // one a closure rule could never have caught here anyway.
 func TestTheProxyNeverReachesTheClaudeCredentialPath(t *testing.T) {
 	closureForbidden := []string{
-		"github.com/Kweiza/ccdaddy/internal/switcher",
-		"github.com/Kweiza/ccdaddy/internal/tokens",
-		"github.com/Kweiza/ccdaddy/internal/credhome",
+		"github.com/team-mintc/ccdaddy/internal/switcher",
+		"github.com/team-mintc/ccdaddy/internal/tokens",
+		"github.com/team-mintc/ccdaddy/internal/credhome",
 	}
-	const directForbidden = "github.com/Kweiza/ccdaddy/internal/oauth"
+	const directForbidden = "github.com/team-mintc/ccdaddy/internal/oauth"
 
 	for _, pkg := range []string{
-		"github.com/Kweiza/ccdaddy/internal/codexproxy",
-		"github.com/Kweiza/ccdaddy/internal/codexlaunch",
+		"github.com/team-mintc/ccdaddy/internal/codexproxy",
+		"github.com/team-mintc/ccdaddy/internal/codexlaunch",
 	} {
 		out, err := exec.Command("go", "list", "-deps", pkg).Output()
 		if err != nil {

@@ -4,7 +4,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/history"
+	"github.com/team-mintc/ccdaddy/internal/history"
 )
 
 // maxRunwayHours is the longest interval that can become a time.Duration at

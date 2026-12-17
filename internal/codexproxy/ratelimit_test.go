@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/config"
 )
 
 // limited429 is the answer codex's own upstream sends when an account is spent.

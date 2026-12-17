@@ -74,7 +74,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
 // The three names are exported so a reader that needs the NAME and not the path

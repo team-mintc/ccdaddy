@@ -3,7 +3,7 @@ package strategy
 import (
 	"time"
 
-	"github.com/Kweiza/ccdaddy/internal/usage"
+	"github.com/team-mintc/ccdaddy/internal/usage"
 )
 
 // The warm-up's own rules -- which cold window a turn would start, whether this
