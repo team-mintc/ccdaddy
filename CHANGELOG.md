@@ -16,6 +16,18 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-18
+
+Closes the gaps left around the live-login fix in 0.32.0, now that the server
+revokes the previous access token on every refresh: a manual or unattended
+switch names a login before writing over it, a kept login is recovered once
+nobody can spend it, and a grant a `ccdad run` session holds is neither
+refreshed nor switched to, even after the run process dies. `ccdad run` now
+refuses the live account and any login Claude Code may already have spent.
+Ccdad.app installs with Homebrew (`brew install --cask team-mintc/tap/ccdad`),
+a locked keychain reads as "unknown" rather than "no live login", and the
+desktop windows reopen correctly after a session ends.
+
 ### Changed
 
 - **Ccdad.app installs with Homebrew.** The cask is in the `team-mintc/tap`
@@ -4870,7 +4882,8 @@ one, pin it — see the README's *Installing a specific version*.
   enforced `sha256sums.txt`, a keyless build-provenance attestation, and both
   installers.
 
-[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.33.0...HEAD
+[0.33.0]: https://github.com/team-mintc/ccdaddy/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/team-mintc/ccdaddy/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/team-mintc/ccdaddy/compare/v0.30.1...v0.31.0
 [0.30.1]: https://github.com/team-mintc/ccdaddy/compare/v0.30.0...v0.30.1
