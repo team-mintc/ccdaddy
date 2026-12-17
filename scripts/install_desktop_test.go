@@ -282,6 +282,12 @@ func TestInstallShMatchesTheWindowsSumLineExactly(t *testing.T) {
 // executable. (The whole-installer runs off Windows cannot run what they
 // download: Invoke-WebRequest writes no execute bit.)
 func TestInstallPs1AsksTheBinaryForTheVerdictAndTheLoginItem(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// The stand-in is a bash script, which Windows will not run as an
+		// .exe; against a real ccdad.exe this is the install-smoke
+		// workflow's job.
+		t.Skip("the fake binary is a shell script, which Windows cannot execute")
+	}
 	bin := filepath.Join(t.TempDir(), "ccdad.exe")
 	if err := os.WriteFile(bin, fakeBinary("9.9.9"), 0o755); err != nil {
 		t.Fatal(err)
