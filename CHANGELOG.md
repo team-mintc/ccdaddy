@@ -127,10 +127,14 @@ must reference accounts by `uuid` or `alias`.
 - **Ccdad.app, a macOS menu-bar app, in `macos/`.** Its icon follows the
   same rule as `ccdad tray`'s; a click opens the compact dashboard in a
   popover, and the menu opens the full dashboard in a window and turns
-  Launch at Login on or off. `ccdad app` opens the window, and `ccdad app
-  --mini` the popover when the app is not already running. A widget (small
-  and medium) shows the live account, its binding window's utilization and
-  when that window resets. The app carries its own ccdad at
+  Launch at Login on or off. `ccdad app` opens the window and `ccdad app
+  --mini` the popover, through a `ccdad://open?mode=full|mini` URL that
+  reaches the app whether or not it is already running; the app accepts no
+  other URL. When the screen's session ends or the daemon comes back on a
+  new port, the app asks `ccdad app-url` for a fresh address and reloads,
+  retrying with a backoff while that or the page fails and the screen is
+  open. A widget (small and medium) shows the live account, its binding
+  window's utilization and when that window resets. The app carries its own ccdad at
   `Contents/MacOS/ccdad` and reads the daemon only through the local API
   above, after `/v1/health` proves the daemon holds the token. `macos/build.sh`
   builds an ad-hoc signed app with a universal ccdad into `dist/`; signed
@@ -138,7 +142,8 @@ must reference accounts by `uuid` or `alias`.
 - **`ccdad update` refuses to replace the copy inside Ccdad.app.** The app's
   signature covers that file, so replacing it would leave an app macOS
   refuses to open. It exits 4 with reason `app-bundle` and says to update the
-  app instead.
+  app instead. `ccdad uninstall` refuses that copy too, with exit 4, before
+  it reads or deletes anything, and says to remove Ccdad.app instead.
 
 ### Changed
 

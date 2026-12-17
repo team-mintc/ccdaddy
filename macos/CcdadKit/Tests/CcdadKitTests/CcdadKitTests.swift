@@ -279,3 +279,42 @@ final class DisplayTests: XCTestCase {
         XCTAssertEqual(WindowName.display(nil), "no window reading")
     }
 }
+
+final class ShellContractTests: XCTestCase {
+    func testOpenRequestAcceptsExactlyTwoURLs() {
+        XCTAssertEqual(OpenRequest.parse(URL(string: "ccdad://open?mode=full")!), .full)
+        XCTAssertEqual(OpenRequest.parse(URL(string: "ccdad://open?mode=mini")!), .mini)
+        for bad in [
+            "ccdad://open", "ccdad://open?mode=", "ccdad://open?mode=MINI", "ccdad://open?mode=other",
+            "ccdad://open?mode=mini&mode=full", "ccdad://open?mode=mini&x=1", "ccdad://open/x?mode=mini",
+            "ccdad://open/?mode=mini", "ccdad://other?mode=mini", "ccdad://u:p@open?mode=mini",
+            "ccdad://open:1?mode=mini", "ccdad://open?mode=mini#f", "http://open?mode=mini", "ccdad:open?mode=mini",
+            "ccdad://open?mode=m%69ni", "ccdad://open?m%6Fde=full",
+        ] {
+            XCTAssertNil(OpenRequest.parse(URL(string: bad)!), bad)
+        }
+    }
+
+    /// The same string as webui.ReopenTitle.
+    func testReopenTitleIsTheGoConstant() {
+        XCTAssertEqual(ScreenTitle.reopen, "ccdad: reopen")
+    }
+
+    func testReopenFiresOncePerTransition() {
+        var t = ReopenTrigger()
+        XCTAssertFalse(t.observe("ccdad"))
+        XCTAssertTrue(t.observe("ccdad: reopen"))
+        XCTAssertFalse(t.observe("ccdad: reopen"), "a repeated notification is not a new transition")
+        XCTAssertFalse(t.observe(nil))
+        XCTAssertFalse(t.observe("ccdad"))
+        XCTAssertTrue(t.observe("ccdad: reopen"), "after another title, it fires again")
+    }
+
+    func testBackoffDoublesAndCaps() {
+        XCTAssertEqual(Backoff.delay(afterFailures: 0), 0)
+        XCTAssertEqual(Backoff.delay(afterFailures: 1), 2)
+        XCTAssertEqual(Backoff.delay(afterFailures: 3), 8)
+        XCTAssertEqual(Backoff.delay(afterFailures: 6), 60)
+        XCTAssertEqual(Backoff.delay(afterFailures: 1000), 60)
+    }
+}

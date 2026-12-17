@@ -21,7 +21,8 @@ import (
 )
 
 // miniFlag is the one spelling of the compact layout, on `ccdad app`, on
-// `ccdad app-url`, and on the platform shells `app` hands the request to.
+// `ccdad app-url`, and on the Linux shell `app` hands the request to; Ccdad.app
+// gets it as macOpenURL's mode instead.
 const miniFlag = "--mini"
 
 // The platform shells `ccdad app` starts outside Windows.
@@ -29,6 +30,17 @@ const (
 	macAppName       = "Ccdad"
 	linuxDesktopName = "ccdad-desktop"
 )
+
+// macOpenURL is how `ccdad app` asks Ccdad.app for a screen. A URL reaches
+// the app whether it is starting or already running; `open --args` reaches
+// only a starting one. The app accepts exactly these two URLs
+// (macos/CcdadKit OpenRequest), so the spelling is pinned on both sides.
+func macOpenURL(mini bool) string {
+	if mini {
+		return "ccdad://open?mode=mini"
+	}
+	return "ccdad://open?mode=full"
+}
 
 // appKind is how `ccdad app` opens the window on this machine.
 type appKind int
@@ -67,11 +79,8 @@ func planApp(goos string, mini, desktopOn bool, desktopReason string, lookPath f
 	case "windows":
 		return appLaunch{kind: appWindow}
 	case "darwin":
-		argv := []string{"open", "-a", macAppName}
-		if mini {
-			argv = append(argv, "--args", miniFlag)
-		}
-		return appLaunch{kind: appOpen, argv: argv}
+		// -a names the app, so no other handler of the scheme can answer.
+		return appLaunch{kind: appOpen, argv: []string{"open", "-a", macAppName, macOpenURL(mini)}}
 	case "linux":
 		path, err := lookPath(linuxDesktopName)
 		if err != nil {

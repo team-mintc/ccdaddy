@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
 	"github.com/team-mintc/ccdaddy/internal/credhome"
@@ -194,6 +195,19 @@ func newUninstallCmd() *cobra.Command {
 
 func runUninstall(cmd *cobra.Command, assumeYes bool) error {
 	out := cmd.ErrOrStderr()
+
+	// The copy inside Ccdad.app is not this command's to delete, and neither
+	// is the store the app reads through it: deleting the binary would break
+	// the app's signature, and the app would go on running with no ccdad
+	// inside. The app is removed as a whole, so this copy refuses outright,
+	// before it reads or prompts for anything -- `update`'s app-bundle refusal,
+	// for the same reason.
+	if buildinfo.AppBundle() {
+		fmt.Fprintln(out, "This ccdad is the copy inside Ccdad.app, and the app's signature covers it. "+
+			"Remove Ccdad.app instead (quit it and move it to the Trash); to remove ccdad's store as well, "+
+			"run 'ccdad uninstall' from a ccdad installed outside the app.")
+		return WithCode(errSilent, ExitBlocked)
+	}
 
 	root, err := ccpath.StoreHome()
 	if err != nil {

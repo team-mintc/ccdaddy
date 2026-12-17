@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/team-mintc/ccdaddy/internal/buildinfo"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
@@ -859,5 +860,51 @@ func TestAStoreHoldingOnlyTheInstallRecordIsStillRecognised(t *testing.T) {
 	}
 	if _, err := os.Stat(root); !os.IsNotExist(err) {
 		t.Errorf("%s survived the uninstall", root)
+	}
+}
+
+// The copy inside Ccdad.app refuses before it reads, prompts or deletes
+// anything, with or without --yes and with or without a terminal: the store
+// and the binary are both still there afterwards.
+func TestUninstallRefusesTheAppBundleCopy(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		tty  bool
+		args []string
+	}{
+		{"with --yes", false, []string{"uninstall", "--yes"}},
+		{"at a terminal", true, []string{"uninstall"}},
+		{"without a terminal or --yes", false, []string{"uninstall"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			isolate(t)
+			stubDaemonWorld(t, &fakeDaemon{})
+			stubEnvironment(t, c.tty, false)
+			bin := fakeBinary(t)
+			seedAccount(t, "u-1", "work@example.com")
+			saved := buildinfo.InstallMethod
+			t.Cleanup(func() { buildinfo.InstallMethod = saved })
+			buildinfo.InstallMethod = buildinfo.InstallAppBundle
+
+			code, stdout, errOut, _ := runRoot(t, c.args...)
+			if code != ExitBlocked {
+				t.Fatalf("exit = %d, want %d\n%s", code, ExitBlocked, errOut)
+			}
+			if !strings.Contains(errOut, "Remove Ccdad.app instead") {
+				t.Errorf("stderr does not say what to do instead:\n%s", errOut)
+			}
+			if stdout != "" {
+				t.Errorf("stdout = %q; the words go to stderr", stdout)
+			}
+			if strings.Contains(errOut, "work@example.com") || strings.Contains(errOut, "[y/N]") {
+				t.Errorf("the refusal enumerated or prompted before refusing:\n%s", errOut)
+			}
+			if !storeIsThere(t) {
+				t.Error("the store was deleted")
+			}
+			if _, err := os.Stat(bin); err != nil {
+				t.Error("the binary was deleted")
+			}
+		})
 	}
 }
