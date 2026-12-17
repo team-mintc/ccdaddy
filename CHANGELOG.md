@@ -16,6 +16,16 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`ccdad doctor` names Claude Code's version again under the app-bundle
+  layout.** From 2.1.347 the macOS installer puts the binary in
+  `claude/versions/bundles/<version>@<hash>/claude.app/Contents/MacOS/` and
+  leaves `claude/versions/<version>` as a symlink to it, so the launcher
+  resolved into a directory named `bundles` and the `claude-version` row
+  warned that the version was unreadable. The release is now read from the
+  bundle name up to its `@`; the older layout reads as before.
+
 ## [0.32.0] — 2026-12-17
 
 Running Claude Code sessions stop dying "OAuth session expired" seconds after

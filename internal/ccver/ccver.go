@@ -805,7 +805,26 @@ func nativeVersion(launcher string) (target, version string, ok bool) {
 	return target, version, ok
 }
 
+// bundlesDir is the versions subdirectory the app-bundle layout lives in; see
+// versionSegment.
+const bundlesDir = "bundles"
+
 // versionSegment finds a `claude/versions/<V>` run in a path and returns <V>.
+//
+// Two layouts sit under that run, and the second is why this is more than a
+// split. Through 2.1.346 <V> is the binary itself. From 2.1.347 the macOS
+// installer writes an app bundle instead,
+//
+//	claude/versions/bundles/<V>@<hash>[.<hash>]/claude.app/Contents/MacOS/claude
+//
+// and leaves claude/versions/<V> behind as a symlink to that binary -- so the
+// FULLY resolved chain, which is the one Describe asks first, ends inside the
+// bundle and the element after `versions` is the literal word "bundles". The
+// release is the part of the next element before its '@'; the hashes after it
+// name the build and are not a version, and keeping them would make every such
+// install unreadable to ParseVersion. The '@' is cut only inside bundles/: a
+// classic entry with one in its name is a name this package has never seen, and
+// reporting it as unreadable is safer than guessing which half is the release.
 //
 // The LAST such run wins. A user whose data home is itself under a directory
 // called claude/versions -- or a resolved chain that passes through two of them
@@ -822,9 +841,14 @@ func versionSegment(path string) (string, bool) {
 	// i+2 must be a real element: `.../claude/versions` with nothing after it
 	// is the directory itself, not a version in it.
 	for i := len(parts) - 3; i >= 0; i-- {
-		if parts[i] == "claude" && parts[i+1] == "versions" && parts[i+2] != "" {
-			return parts[i+2], true
+		if parts[i] != "claude" || parts[i+1] != "versions" || parts[i+2] == "" {
+			continue
 		}
+		if parts[i+2] == bundlesDir && i+3 < len(parts) {
+			release, _, _ := strings.Cut(parts[i+3], "@")
+			return release, true
+		}
+		return parts[i+2], true
 	}
 	return "", false
 }

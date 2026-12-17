@@ -97,6 +97,74 @@ func TestNativeLauncherNamesItsVersion(t *testing.T) {
 	}
 }
 
+// The app-bundle layout the macOS installer writes from 2.1.347: the binary
+// lives at versions/bundles/<V>@<hash>.<hash>/claude.app/Contents/MacOS/claude,
+// versions/<V> is a relative symlink to it, and the launcher links to
+// versions/<V>. The fully resolved path ends inside the bundle, so the element
+// after `versions` is "bundles" -- which doctor used to report as a version
+// directory with an unreadable name -- and the release is the bundle name up to
+// its '@'.
+func TestABundledNativeLauncherNamesItsReleaseNotItsBuildHash(t *testing.T) {
+	root := tempDir(t)
+	versions := filepath.Join(root, ".local", "share", "claude", "versions")
+	binary := filepath.Join(versions, "bundles", "2.1.348@bfb4dc495c2b.9d4d13cc",
+		"claude.app", "Contents", "MacOS", "claude")
+	write(t, binary, "MACHO")
+	symlink(t, filepath.Join("bundles", "2.1.348@bfb4dc495c2b.9d4d13cc",
+		"claude.app", "Contents", "MacOS", "claude"), filepath.Join(versions, "2.1.348"))
+	launcher := filepath.Join(root, ".local", "bin", "claude")
+	if err := os.MkdirAll(filepath.Dir(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, filepath.Join(versions, "2.1.348"), launcher)
+
+	got := Describe(launcher)
+	if !got.Known {
+		t.Fatalf("Known = false, want 2.1.348: %s", got.Why)
+	}
+	if got.Version != (Version{2, 1, 348}) {
+		t.Errorf("Version = %s, want 2.1.348", got.Version)
+	}
+	if got.Method != MethodNative {
+		t.Errorf("Method = %q, want %q", got.Method, MethodNative)
+	}
+	// The resolved binary, not the versions/2.1.348 link: the chain was walked
+	// to the end and the version read from there, which is what proves the
+	// bundle path itself was parsed rather than the link's name.
+	if got.Target != binary {
+		t.Errorf("Target = %q, want the bundled binary %q", got.Target, binary)
+	}
+}
+
+// versionSegment over both layouts, so the bundle rule is pinned against the
+// path shapes it must not disturb as well as the ones it must read.
+func TestVersionSegmentReadsBothNativeLayouts(t *testing.T) {
+	versions := filepath.Join("home", "u", ".local", "share", "claude", "versions")
+	macos := filepath.Join("claude.app", "Contents", "MacOS", "claude")
+	for _, tc := range []struct {
+		path, want string
+	}{
+		// The classic layout, unchanged.
+		{filepath.Join(versions, "2.1.346"), "2.1.346"},
+		// Both bundle names seen in the wild: one build hash and two.
+		{filepath.Join(versions, "bundles", "2.1.348@bfb4dc495c2b.9d4d13cc", macos), "2.1.348"},
+		{filepath.Join(versions, "bundles", "2.1.348@bfb4dc495c2b", macos), "2.1.348"},
+		// A bundle name without an '@' is taken whole and left to ParseVersion.
+		{filepath.Join(versions, "bundles", "2.1.349", macos), "2.1.349"},
+		// The '@' cut is a bundles/ rule: a classic entry carrying one is a name
+		// this package has never seen, reported whole rather than guessed at.
+		{filepath.Join(versions, "2.1.348@bfb4dc495c2b"), "2.1.348@bfb4dc495c2b"},
+		// bundles/ itself, with no bundle under it, is a recognised layout with
+		// an unreadable name -- the same answer as any other odd entry.
+		{filepath.Join(versions, "bundles"), "bundles"},
+	} {
+		got, ok := versionSegment(tc.path)
+		if !ok || got != tc.want {
+			t.Errorf("versionSegment(%q) = %q, %v; want %q, true", tc.path, got, ok, tc.want)
+		}
+	}
+}
+
 // The installer writes the link relative on some machines, and Claude Code's own
 // dan() resolves it against the LINK's directory rather than the process's
 // working directory. A resolution that used the cwd would answer differently
