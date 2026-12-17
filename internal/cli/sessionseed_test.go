@@ -552,9 +552,11 @@ func TestASessionThatCouldNotBeCarriedBackKeepsItsHold(t *testing.T) {
 }
 
 // A --full-profile session whose ccdad died left its hold on the profile.
-// The profile's next session carries what the profile holds back into the
-// store, and then that hold protects nothing: the stored login -- here past
-// use -- is refreshed and the session starts.
+// Where its claude would have held the hold's lock (macOS, Linux), nothing
+// runs there, so the profile's next session carries what the profile holds
+// back into the store, and then that hold protects nothing: the stored login
+// -- here past use -- is refreshed and the session starts. On Windows the
+// claude may still run, and the stored login is not refreshed under it.
 func TestTheNextFullProfileSessionSettlesTheProfilesLeftHold(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
@@ -588,7 +590,18 @@ func TestTheNextFullProfileSessionSettlesTheProfilesLeftHold(t *testing.T) {
 		_, _ = io.WriteString(w, `{"access_token":"AT-new","refresh_token":"RT-new","expires_in":28800,"scope":"user:inference user:profile"}`)
 	})
 	stub := stubClaude(t, ExitOK)
-	if code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com"); code != ExitOK || !stub.started {
+	code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com")
+	if !store.ChildLocksPass {
+		// A claude whose ccdad died may still run in the profile unseen
+		// here, so the session joins rather than carrying back, and the
+		// stored login past use is not refreshed under it.
+		if code != ExitBlocked || stub.started || !sessionHolds(t, "u-1") {
+			t.Fatalf("exit = %d, started = %v; want %d, no session and the hold kept:\n%s%s",
+				code, stub.started, ExitBlocked, top, stderr)
+		}
+		return
+	}
+	if code != ExitOK || !stub.started {
 		t.Fatalf("exit = %d, started = %v:\n%s%s", code, stub.started, top, stderr)
 	}
 	if sessionHolds(t, "u-1") {
