@@ -23,7 +23,7 @@ cd ccdaddy
 go build ./cmd/ccdad
 ```
 
-Go 1.26.4 or newer — `go.mod` is the authority, and CI reads the version from
+Go 1.26.7 or newer — `go.mod` is the authority, and CI reads the version from
 it.
 
 There is nothing else to install. The project's third-party modules are all Go,

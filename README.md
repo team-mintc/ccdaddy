@@ -1010,7 +1010,7 @@ scripts/ci.sh all
 ```
 
 [go.mod](go.mod) is the authority for the required Go version and dependencies
-(currently Go 1.26.4 or newer). `scripts/ci.sh` runs formatting, vet, race tests,
+(currently Go 1.26.7 or newer). `scripts/ci.sh` runs formatting, vet, race tests,
 six target builds without cgo, citation checks, and plugin validation when the
 Claude CLI is available. GitHub CI runs tests on Linux, macOS, and Windows.
 

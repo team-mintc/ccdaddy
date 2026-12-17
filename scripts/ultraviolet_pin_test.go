@@ -14,8 +14,8 @@ import (
 // renderer swap, and the failure mode is visual corruption on a terminal
 // this repository cannot observe, not a build break.
 const (
-	pinnedBubbletea   = "charm.land/bubbletea/v2 v2.0.9"
-	pinnedUltraviolet = "github.com/charmbracelet/ultraviolet v0.0.0-20260811164956-006e29f97886"
+	pinnedBubbletea   = "charm.land/bubbletea/v2 v2.1.1"
+	pinnedUltraviolet = "github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4"
 )
 
 // TestTheRendererPinMovesOnlyWithBubbletea reads go.mod as text -- no new
