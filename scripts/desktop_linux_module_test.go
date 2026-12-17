@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -49,6 +50,14 @@ func TestDesktopLinuxIsItsOwnModule(t *testing.T) {
 func TestDesktopLinuxModuleTestsPass(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs a second go test")
+	}
+	// ccdad-desktop is a Linux program and its rules are POSIX ones: an
+	// execute bit picks the sibling ccdad, XDG paths are slash-separated, the
+	// position file is 0600. macOS answers all three the way Linux does;
+	// Windows has none of them, so it would be testing a program that cannot
+	// run there.
+	if runtime.GOOS == "windows" {
+		t.Skip("ccdad-desktop's rules are POSIX; Linux and macOS run them")
 	}
 	for _, args := range [][]string{{"vet", "./..."}, {"test", "-count=1", "./..."}} {
 		cmd := exec.Command("go", args...)
