@@ -16,6 +16,16 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-17
+
+Running Claude Code sessions stop dying "OAuth session expired" seconds after
+ccdad rotates the live login: the server now revokes the previous access token
+on every refresh, so ccdad leaves the live login's grant to Claude Code and
+adopts what it mints. On a desktop, ccdad also brings a window, a tray or
+menu-bar icon, and on macOS a widget, all drawn from a read-only local API;
+headless hosts behave exactly as before. The project now lives at
+team-mintc/ccdaddy, and releases are signed with a new minisign key.
+
 ### Added
 
 - **ccdad can tell whether it is running in a desktop session.** On Linux
@@ -4624,7 +4634,8 @@ one, pin it — see the README's *Installing a specific version*.
   enforced `sha256sums.txt`, a keyless build-provenance attestation, and both
   installers.
 
-[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/team-mintc/ccdaddy/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/team-mintc/ccdaddy/compare/v0.30.1...v0.31.0
 [0.30.1]: https://github.com/team-mintc/ccdaddy/compare/v0.30.0...v0.30.1
 [0.30.0]: https://github.com/team-mintc/ccdaddy/compare/v0.29.2...v0.30.0
