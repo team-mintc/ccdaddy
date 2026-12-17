@@ -16,6 +16,37 @@ import (
 // moment of computation.
 const viewFresh = 5 * time.Second
 
+// viewIncompleteFresh is how long a view marked Incomplete -- computed past a
+// read that failed, on a locked keychain -- is reused instead of viewFresh.
+//
+// Such a view costs what a complete one does not: each of its two keychain
+// reads waits out its own five-second bound, so a computation takes about
+// ten seconds and spawns `security` twice, and a request that has to
+// compute one waits that long for an answer the last one already gave.
+// Concurrent requests share one computation regardless; this is about the
+// ones that come one after another. An open desktop screen re-reads every
+// 30s on its own (REFRESH_MS in webui's app.js), so a TTL at or under 30s
+// would recompute at every such read, and one of 60s or more would let two
+// of them pass. 45s sits between: it serves every other read from the cache
+// whether the computation takes ten seconds or none, and answers the trays,
+// windows and widget asking in between at once. Absent publishes, a locked
+// keychain then costs at most one ten-second probe per 45s however many
+// clients ask. An unlocked keychain shows at the first read after the TTL
+// -- on an open screen, at most 75s after the probe that last saw it
+// locked -- and at once when the daemon publishes, since a view from an
+// earlier generation is never served for a newer one. Countdowns in it may
+// be that much older than viewFresh allows; it already says it cannot tell
+// the main thing.
+const viewIncompleteFresh = 45 * time.Second
+
+// fresh is how long v may be reused for the generation it was computed for.
+func fresh(v View) time.Duration {
+	if v.Incomplete {
+		return viewIncompleteFresh
+	}
+	return viewFresh
+}
+
 // viewTimeout bounds one computation, from the moment it starts. It reads
 // local files and the keychain; one that takes this long is stuck, and its
 // waiters are better told so.
@@ -43,11 +74,10 @@ var errViewStuck = errors.New("the view computation did not finish in time")
 //   - requests that arrive while a computation for the current generation is
 //     in flight wait for it instead of starting their own;
 //   - a computed view is served again until the daemon publishes a new status
-//     document (Published bumps the generation) or viewFresh passes;
+//     document (Published bumps the generation) or viewFresh passes -- or,
+//     for a view marked Incomplete, viewIncompleteFresh;
 //   - a failure is shared with the requests that waited on it, and never
-//     cached: the next request after it tries again. A view marked
-//     Incomplete -- one whose computation finished past a failed read --
-//     is a failure in this sense, though it is served as a view.
+//     cached: the next request after it tries again.
 //
 // There is at most ONE computation running and at most one queued behind it.
 // A request for a newer generation that arrives mid-computation joins the
@@ -110,7 +140,7 @@ func (c *viewCache) get(ctx, life context.Context) (View, error) {
 		c.mu.Unlock()
 		return View{}, errViewCancelled
 	}
-	if l := c.last; l != nil && l.gen == c.gen && c.now().Sub(l.at) < viewFresh {
+	if l := c.last; l != nil && l.gen == c.gen && c.now().Sub(l.at) < fresh(l.view) {
 		c.mu.Unlock()
 		return l.view, nil
 	}
@@ -165,7 +195,7 @@ func (c *viewCache) work(life context.Context) {
 		view, err := c.computeOnce(life)
 		c.mu.Lock()
 		f.res = viewResult{gen: gen, at: c.now(), view: view, err: err}
-		if err == nil && !view.Incomplete && (c.last == nil || gen >= c.last.gen) {
+		if err == nil && (c.last == nil || gen >= c.last.gen) {
 			res := f.res
 			c.last = &res
 		}

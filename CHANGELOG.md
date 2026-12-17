@@ -73,12 +73,19 @@ must reference accounts by `uuid` or `alias`.
   its own: the Active line reads `unknown (Claude Code's login store cannot
   be read)`, a notice gives the read's error, `ccdad status --json` carries
   it as `liveUnreadable`, the compact screen and the trays say it in place of
-  "no account is live", and the view is served but never cached
-  (`TestAViewOnALockedKeychainSaysTheLiveLoginIsUnknown`,
-  `TestStatusSaysTheLiveLoginIsUnknownWhenItsStoreCannotBeRead`,
-  `TestAnIncompleteViewIsServedButNotCached`). A stored API key's account
-  is not named past it either, since Claude Code uses that key only when no
-  login signs in (`TestAStoredKeyIsNotNamedPastALockedKeychain`); an
+  "no account is live" (`TestAViewOnALockedKeychainSaysTheLiveLoginIsUnknown`,
+  `TestStatusSaysTheLiveLoginIsUnknownWhenItsStoreCannotBeRead`). Such a
+  view is reused for 45 seconds rather than the usual five, or until the
+  daemon publishes: computing it waits out both keychain reads, about ten
+  seconds and two `security` spawns, and an open desktop screen re-reading
+  every 30 seconds would otherwise pay that at every read. Clients asking
+  at once already shared one computation; now the reads that follow one
+  another do too, and an unlocked keychain still shows on an open screen
+  within 75 seconds
+  (`TestAnIncompleteViewIsReusedForViewIncompleteFresh`). A stored
+  API key's account is not named past it either, since Claude Code uses
+  that key only when no login signs in
+  (`TestAStoredKeyIsNotNamedPastALockedKeychain`); an
   environment credential decides before the store and is reported as before
   (`TestAnEnvironmentTokenNamesTheLiveAccountPastALockedKeychain`,
   `TestAnUnmanagedEnvironmentTokenIsNotUnknownPastALockedKeychain`). The

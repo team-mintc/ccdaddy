@@ -153,12 +153,13 @@ func TestAViewIsReusedUntilTheDaemonPublishes(t *testing.T) {
 	step("recovered", http.StatusOK, 6)
 }
 
-// TestAnIncompleteViewIsServedButNotCached: a view computed past a failed read
-// -- Claude Code's login store on a locked keychain -- is answered, because it
-// is the best there is, but the next request computes again instead of being
-// handed "cannot tell" as fresh for viewFresh, and the first complete view
-// after it is cached as usual.
-func TestAnIncompleteViewIsServedButNotCached(t *testing.T) {
+// TestAnIncompleteViewIsReusedForViewIncompleteFresh: a view computed past a
+// failed read -- Claude Code's login store on a locked keychain -- is
+// answered, and reused for viewIncompleteFresh rather than viewFresh, because
+// computing it again costs two keychain reads that each wait out their bound.
+// A publish still recomputes it at once, and the first complete view after
+// it is reused for viewFresh as usual.
+func TestAnIncompleteViewIsReusedForViewIncompleteFresh(t *testing.T) {
 	isolate(t)
 	var calls atomic.Int32
 	var incomplete atomic.Bool
@@ -170,6 +171,13 @@ func TestAnIncompleteViewIsServedButNotCached(t *testing.T) {
 		return v, err
 	}
 	s, _ := running(t, Config{View: compute})
+	clock := time.Now()
+	var clockMu sync.Mutex
+	s.views.mu.Lock()
+	s.views.now = func() time.Time { clockMu.Lock(); defer clockMu.Unlock(); return clock }
+	s.views.mu.Unlock()
+	advance := func(d time.Duration) { clockMu.Lock(); clock = clock.Add(d); clockMu.Unlock() }
+
 	step := func(what string, wantCalls int32) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodGet, s.url("/v1/view"), nil)
@@ -186,10 +194,26 @@ func TestAnIncompleteViewIsServedButNotCached(t *testing.T) {
 		}
 	}
 	step("an incomplete view", 1)
-	step("the same generation, within viewFresh", 2)
+	step("the same generation at once", 1)
+	advance(viewFresh + time.Second)
+	step("past viewFresh", 1)
+	advance(viewIncompleteFresh - viewFresh - time.Second - time.Nanosecond)
+	step("a nanosecond inside viewIncompleteFresh", 1)
+	advance(time.Nanosecond)
+	step("exactly viewIncompleteFresh old", 2)
+	s.Published(daemon.Status{GeneratedAt: time.Now()})
+	step("after a publish", 3)
+
+	// The store reads again: the complete view that replaces it is reused
+	// for viewFresh, not viewIncompleteFresh -- the mark, not the slot it
+	// was cached in, decides.
 	incomplete.Store(false)
-	step("the store reads again", 3)
-	step("a complete view is cached", 3)
+	s.Published(daemon.Status{GeneratedAt: time.Now()})
+	step("a complete view", 4)
+	advance(viewFresh - time.Nanosecond)
+	step("a complete view a nanosecond inside viewFresh", 4)
+	advance(time.Nanosecond)
+	step("a complete view exactly viewFresh old", 5)
 }
 
 // TestTheFirstClientGivingUpDoesNotFailTheOthers: the computation runs on the

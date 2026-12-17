@@ -443,10 +443,10 @@ type View struct {
 	Notices []string `json:"notices"`
 	// Incomplete marks a view computed past a read that failed -- Claude
 	// Code's login store, on a locked keychain -- so it says "cannot tell"
-	// where a later computation may know. It is served to the requests that
-	// waited on it and never cached: the next request computes again rather
-	// than being handed the failure as fresh for viewFresh. Not on the wire;
-	// the documents above say what failed.
+	// where a later computation may know. It is cached for
+	// viewIncompleteFresh rather than viewFresh, the cost of computing it
+	// being two keychain reads that each wait out their bound. Not on the
+	// wire; the documents above say what failed.
 	Incomplete bool `json:"-"`
 }
 
