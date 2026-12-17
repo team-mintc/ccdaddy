@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
@@ -197,7 +198,7 @@ func (e *Engine) ownerOf(id string) (string, bool) {
 // this tick made did not know whose that login is, and the caller does not
 // act on it. A login named and not adopted also holds its account's stored
 // refresh token, in every process, until the account stores another login
-// (nameUnstored).
+// (liveowner.Unstored).
 func (e *Engine) identifyStores(ctx context.Context, s *store.Store, ev switcher.Evaluation) (named bool) {
 	stores := []struct {
 		name   string
@@ -213,20 +214,20 @@ func (e *Engine) identifyStores(ctx context.Context, s *store.Store, ev switcher
 		}
 		owner, verdict := e.resolveStore(ctx, s, st.blob)
 		switch verdict {
-		case liveAdoptFailed:
-			// verdictFor has placed the hold.
+		case liveowner.AdoptFailed:
+			// Adopt has placed the hold.
 			named = true
 			e.sayStoreOnce(st.holder.ID, fmt.Sprintf("%s holds a newer login of %s than ccdad has stored, "+
 				"and storing it failed; it is tried again, and %s is not refreshed meanwhile -- its stored "+
 				"refresh token is already spent", st.name, owner.Label(), owner.Label()))
-		case liveAdopted:
+		case liveowner.Adopted:
 			named = true
 			e.logf("%s holds a newer login of %s than ccdad had stored; it is %s's stored login now",
 				st.name, owner.Label(), owner.Label())
-		case liveOwned:
+		case liveowner.Owned:
 			e.sayStoreOnce(st.holder.ID, fmt.Sprintf("%s holds an older login of %s, whose refresh token is "+
 				"already spent; it is repaired towards the newer one", st.name, owner.Label()))
-		case liveForeign:
+		case liveowner.Foreign:
 			e.sayStoreOnce(st.holder.ID, fmt.Sprintf("%s holds a login that belongs to no account in this "+
 				"store, beside a different login in the other store (%s). It is not repaired; run "+
 				"`ccdad doctor` and `ccdad switch` to the account you mean", st.name, ev.Login.Describe()))
@@ -239,70 +240,41 @@ func (e *Engine) identifyStores(ctx context.Context, s *store.Store, ev switcher
 	return named
 }
 
-// nameUnstored records what a failed adoption established and nothing can
-// derive later, in the record every process reads (store.SpentRecord): the
-// identity oracle's answer that live is owner's, and that owner's stored login
-// spent -- the one the verdict compared, nil if it could not be read -- is
-// spent, by live.
+// recorder is the daemon's liveowner.Recorder: daemon.log, and the record
+// every process reads (store.SpentRecord), through a queue.
 //
-// That is what holds owner's stored refresh token, in this daemon and in every
-// `ccdad` command, until owner stores another login
-// (store.Account.StoredLoginSpent). Nothing lifts it by hand: the hold is
-// derived again from the record, the stores and the stored login wherever it
-// is asked, and forgetOracleRecord drops what no longer applies.
-//
-// A RECORD THAT CANNOT BE WRITTEN STILL HOLDS, in this process: it is kept in
+// A NAMING THAT CANNOT BE WRITTEN STILL HOLDS, in this process: it is kept in
 // memory (oracleRecord lays it over the record on disk) and written again on
-// every pass until it lands (writeUnstored). The fact it records -- this
-// stored token is spent -- does not stop being true because a disk was full
-// or a lock was held, and the daemon's memory is the one place it is known
-// meanwhile; other processes learn it when the write lands.
-func (e *Engine) nameUnstored(owner store.Account, live, spent cclink.Blob) {
-	op := unstoredLogin{uuid: owner.UUID, newer: store.LoginHash(cclink.LoginIdentity(live))}
-	if id := cclink.LoginIdentity(spent); id != "" {
-		op.spent = store.LoginHash(id)
-	}
-	e.unstored = append(e.unstored, op)
-	e.writeUnstored()
-}
+// every pass until it lands (writeUnstored). What it records -- whose a login
+// is, and that a stored token is spent -- does not stop being true because a
+// disk was full or a lock was held, and the daemon's memory is the one place
+// it is known meanwhile; other processes learn it when the write lands.
+// Meanwhile stale stored logins stay held, which is the direction to fail in.
+//
+// Nothing lifts a spent-login hold by hand: it is derived again from the
+// record, the stores and the stored login wherever it is asked, and
+// forgetOracleRecord drops what no longer applies.
+func (e *Engine) recorder() liveowner.Recorder { return engineRecorder{e} }
 
-// nameLogin records the identity oracle's answer that live is uuid's -- ""
-// for nobody's here -- for a login it leaves where it is, in the record every
-// process reads, through the same queue nameUnstored writes by: a write that
-// fails is kept and tried again on every pass, and meanwhile stale stored
-// logins stay held, which is the direction to fail in.
-func (e *Engine) nameLogin(live cclink.Blob, uuid string) {
-	id := cclink.LoginIdentity(live)
-	if id == "" {
-		return
-	}
-	op := unstoredLogin{uuid: uuid, newer: store.LoginHash(id), nameOnly: true}
-	// Once. A record that cannot be read is never written over, so the write
-	// keeps failing and the caller keeps asking every pass; queueing each ask
-	// would grow the queue by one a second for as long as that lasted.
+type engineRecorder struct{ e *Engine }
+
+func (r engineRecorder) Logf(format string, a ...any) { r.e.logf(format, a...) }
+func (r engineRecorder) Record() store.OracleRecord   { return r.e.oracleRecord() }
+func (r engineRecorder) Write(n liveowner.Naming)     { r.e.queueNaming(n) }
+
+// queueNaming queues n for the record and writes the queue.
+//
+// A bare naming once. A record that cannot be read is never written over, so the write
+// keeps failing and the caller keeps asking every pass; queueing each ask
+// would grow the queue by one a second for as long as that lasted.
+func (e *Engine) queueNaming(n liveowner.Naming) {
 	for _, queued := range e.unstored {
-		if queued == op {
+		if n.NameOnly && queued == n {
 			return
 		}
 	}
-	e.unstored = append(e.unstored, op)
+	e.unstored = append(e.unstored, n)
 	e.writeUnstored()
-}
-
-// unstoredLogin is one record nameUnstored or nameLogin has to write: the
-// login, by hash, named as uuid's, and -- unless nameOnly -- the stored login
-// of uuid it spent, by hash or "".
-type unstoredLogin struct {
-	uuid, newer, spent string
-	nameOnly           bool
-}
-
-// applyTo makes the record in st, the way every write of it does.
-func (u unstoredLogin) applyTo(st *store.SpentRecord) {
-	st.NameLogin(u.newer, u.uuid)
-	if !u.nameOnly {
-		st.RecordSpentStoredLogin(u.uuid, u.spent, u.newer)
-	}
 }
 
 // writeUnstored writes every record that has not been written yet, and keeps
@@ -313,7 +285,7 @@ func (e *Engine) writeUnstored() {
 	}
 	err := store.WithSpentRecord(stateTimeout, func(st *store.SpentRecord) error {
 		for _, op := range e.unstored {
-			op.applyTo(st)
+			op.ApplyTo(st)
 		}
 		return nil
 	})
@@ -343,7 +315,7 @@ func (e *Engine) oracleRecord() store.OracleRecord {
 		return rec
 	}
 	for _, op := range e.unstored {
-		op.applyTo(st)
+		op.ApplyTo(st)
 	}
 	return st
 }
@@ -363,6 +335,17 @@ func (e *Engine) forgetOracleRecord(s *store.Store, st cclink.LoginStores) {
 		if id := cclink.LoginIdentity(login); id != "" {
 			held[store.LoginHash(id)] = true
 		}
+	}
+	// A kept login is held too: a naming of one -- its adoption failed -- is
+	// what adopts it again once its access token has expired
+	// (liveowner.Namer.NameKept). A kept list that cannot be read forgets
+	// nothing.
+	kept, err := store.KeptLogins()
+	if err != nil {
+		return
+	}
+	for _, k := range kept {
+		held[k.Hash] = true
 	}
 	keepNamed := func(h string) bool { return held[h] }
 	keepSpent := func(rec store.OracleRecord) func(string) bool {

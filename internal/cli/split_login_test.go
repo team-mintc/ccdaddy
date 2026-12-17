@@ -171,6 +171,7 @@ func TestSwitchDoesNotCallARecordOnlyCorrectionSplit(t *testing.T) {
 func TestAnAPIKeySwitchIsNotAlreadyOnWhileTheFileHoldsALogin(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
+	profileSaysNobodyHere(t)
 	seedAPIKeyAccount(t, "uuid-key", "key@example.com")
 	if code, _, _, top := runRoot(t, "switch", "key@example.com"); code != ExitOK {
 		t.Fatalf("first switch = %d (%s)", code, top)

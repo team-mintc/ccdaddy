@@ -128,6 +128,23 @@ func LoginIdentity(b Blob) string {
 	return ""
 }
 
+// AccessToken is the access token in a blob's login, and whether it has one.
+// It is what the identity oracle is asked with; a caller hands it straight to
+// the request and keeps no copy.
+func AccessToken(b Blob) (string, bool) {
+	raw, ok := b["claudeAiOauth"]
+	if !ok {
+		return "", false
+	}
+	var payload struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.AccessToken == "" {
+		return "", false
+	}
+	return payload.AccessToken, true
+}
+
 // LoginExpiry is when a blob's login expires, and whether it says. It is the
 // evidence of WHICH of two logins was issued later: Claude Code's grants all
 // last as long, so the later expiry is the later issue.

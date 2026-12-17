@@ -19,6 +19,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/credhome"
 	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/oauth"
 	"github.com/team-mintc/ccdaddy/internal/provider"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -476,6 +477,12 @@ func runAdd(cmd *cobra.Command, opts addOptions) error {
 			fmt.Fprintf(stderr,
 				"note: unrecognized keys in the credentials file are being preserved unchanged: %s\n",
 				strings.Join(unknown, ", "))
+		}
+		// --activate writes over Claude Code's login like a switch does, so
+		// a login there nothing has stored is named and adopted -- or kept
+		// -- first, as a switch does.
+		if _, err := nameBeforeOverwrite(cmd, s); err != nil {
+			return err
 		}
 		if err := cclink.Activate(creds); err != nil {
 			return err
@@ -966,7 +973,12 @@ func runAddToken(cmd *cobra.Command, token string, isAPIKey bool, email, alias s
 
 	// --activate IS a switch, so the drift probe and the cooldown stamp belong
 	// here exactly as they do on `switch`. Reached only for an API key: the
-	// setup-token case was refused before any work was done.
+	// setup-token case was refused before any work was done. And it empties
+	// Claude Code's login, so a login there nothing has stored is named and
+	// adopted -- or kept -- first, as a switch does.
+	if _, err := nameBeforeOverwrite(cmd, s); err != nil {
+		return err
+	}
 	live, liveErr := cclink.Load()
 	if liveErr != nil {
 		fmt.Fprintf(stderr, "note: could not read the current login (%v); activating anyway\n", liveErr)
@@ -1003,21 +1015,6 @@ const (
 	liveOwnershipOther
 )
 
-// liveAccessToken is the access token in the live credentials file, or "".
-func liveAccessToken(live cclink.Blob) string {
-	raw, ok := live["claudeAiOauth"]
-	if !ok {
-		return ""
-	}
-	var payload struct {
-		AccessToken string `json:"accessToken"`
-	}
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		return ""
-	}
-	return payload.AccessToken
-}
-
 // liveLoginOwner resolves the live login to an account and compares it to uuid.
 //
 // The token it sends is a credential that may belong to a DIFFERENT account
@@ -1032,15 +1029,15 @@ func liveAccessToken(live cclink.Blob) string {
 // already succeeded by the time this runs; refusing to store an account because
 // a best-effort probe timed out would turn an optimisation into an outage.
 func liveLoginOwner(cmd *cobra.Command, uuid string, live cclink.Blob) liveOwnership {
-	token := liveAccessToken(live)
-	if token == "" || uuid == "" {
+	token, ok := cclink.AccessToken(live)
+	if !ok || uuid == "" {
 		return liveOwnershipUnknown
 	}
-	profile, err := newProfileClient().FetchProfile(cmd.Context(), token)
-	if err != nil || profile == nil || profile.AccountUUID == "" {
+	owner, err := liveowner.OwnerResolver(newProfileClient())(cmd.Context(), token)
+	if err != nil || owner == "" {
 		return liveOwnershipUnknown
 	}
-	if profile.AccountUUID == uuid {
+	if owner == uuid {
 		return liveOwnershipSame
 	}
 	return liveOwnershipOther

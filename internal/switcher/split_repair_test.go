@@ -244,3 +244,27 @@ func TestAnAttendedUnconfirmedSwitchLeavesItsIntentOnDisk(t *testing.T) {
 		t.Fatalf("pending target on disk = %q, want u-2", got)
 	}
 }
+
+// An attended switch that named Claude Code's logins before writing passes
+// what the stores held then. A login Claude Code wrote while the switch waited
+// for its locks is one nobody named or kept, and writing over it could throw
+// away the only copy of an account's grant: nothing is written, and the
+// caller is told to name it and try again.
+func TestAnAttendedSwitchWritesNothingOverALoginThatLandedAfterItNamedTheStores(t *testing.T) {
+	splitOnto(t)
+	st, err := cclink.ReadLoginStores()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := openStore(t)
+	named := ViewLogin(st, s.Accounts(), s.Credentials, s.ActiveUUID(), nil).At()
+	target, _ := s.Get("u-2")
+	interposeLock(t, func() { writeLive(t, itemLogin("refreshed-meanwhile")) })
+
+	if _, err := Execute(openStore(t), Request{Target: target, Expect: &named}); !errors.Is(err, ErrLiveLoginMoved) {
+		t.Fatalf("Execute = %v, want ErrLiveLoginMoved", err)
+	}
+	if !strings.Contains(string(readLive(t)), "RT-refreshed-meanwhile") {
+		t.Fatalf("the switch wrote over a login that landed after it named the stores:\n%s", readLive(t))
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
@@ -28,11 +29,9 @@ func TestTheHoldOutlivesASecondRotationBeforeItIsNamed(t *testing.T) {
 	writeLiveLoginRT(t, "RT-u-1-g1", tickEpoch.Add(9*time.Hour))
 	recordActive(t, "u-2")
 
-	saved := adoptInto
-	t.Cleanup(func() { adoptInto = saved })
-	adoptInto = func(*store.Store, store.Account, cclink.Blob) error {
-		return errors.New("locking the ccdad store: timed out")
-	}
+	t.Cleanup(liveowner.SetAdoptIntoForTest(func(*store.Store, store.Account, cclink.Blob) (liveowner.Verdict, error) {
+		return liveowner.Unresolved, errors.New("locking the ccdad store: timed out")
+	}))
 
 	now := tickEpoch
 	e := engineFor(t, tokensAreFine, noFetch)
@@ -82,11 +81,9 @@ func TestARecordThatCouldNotBeWrittenStillHoldsAndIsWrittenLater(t *testing.T) {
 	writeLiveLoginRT(t, "RT-u-1-g1", tickEpoch.Add(9*time.Hour))
 	recordActive(t, "u-2")
 
-	saved := adoptInto
-	t.Cleanup(func() { adoptInto = saved })
-	adoptInto = func(*store.Store, store.Account, cclink.Blob) error {
-		return errors.New("locking the ccdad store: timed out")
-	}
+	t.Cleanup(liveowner.SetAdoptIntoForTest(func(*store.Store, store.Account, cclink.Blob) (liveowner.Verdict, error) {
+		return liveowner.Unresolved, errors.New("locking the ccdad store: timed out")
+	}))
 	lock := mustPath(store.SpentRecordPath()) + ".lock"
 	if err := os.MkdirAll(lock, 0o700); err != nil {
 		t.Fatal(err)

@@ -17,6 +17,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/config"
 	"github.com/team-mintc/ccdaddy/internal/history"
 	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/pollpolicy"
 	"github.com/team-mintc/ccdaddy/internal/provider"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -256,10 +257,10 @@ type Engine struct {
 	// spent is the accounts whose stored refresh token this pass found spent
 	// (setSpent, holdSpentToken). Guarded by mu.
 	spent map[string]*store.SpentError
-	// unstored is the records of spent stored logins that could not be
-	// written yet, and saidUnstored latches the line that says so; see
-	// nameUnstored. Tick goroutine only.
-	unstored     []unstoredLogin
+	// unstored is the namings that could not be written to the record yet,
+	// and saidUnstored latches the line that says so; see recorder. Tick
+	// goroutine only.
+	unstored     []liveowner.Naming
 	saidUnstored bool
 
 	// codexRankedUUIDs is the Codex lane's last ranking, best first, and
@@ -316,7 +317,7 @@ func NewEngine() *Engine {
 		src:          src,
 		AccessToken:  src.AccessToken,
 		Freshen:      src.Freshen,
-		ResolveOwner: ownerResolver(profiles),
+		ResolveOwner: liveowner.OwnerResolver(profiles),
 		FetchUsage:   client.FetchUsage,
 		FetchProfile: profiles.FetchProfile,
 		Rand:         rand.Float64,
@@ -531,7 +532,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 
 	// A record of a spent stored login that could not be written is tried
-	// again on every pass, and decided from meanwhile (nameUnstored).
+	// again on every pass, and decided from meanwhile (recorder).
 	e.writeUnstored()
 	ev, evErr := switcher.Evaluate(s, switcher.EvalOptions{
 		Now:    now,
@@ -623,6 +624,7 @@ func (e *Engine) Tick(ctx context.Context) error {
 	// live one, this tick rather than next.
 	active, activeKnown := activeAfter(ev, res)
 	e.setLive(active, activeKnown)
+	e.nameKept(ctx, s)
 	// A switch rescheduled the account it made live (switcher.SchedulePromptPoll,
 	// held to the identity's floor by pollpolicy.PromptPollAt), and the cache
 	// read above predates it: dispatching from that copy would take the old
@@ -837,13 +839,13 @@ func (e *Engine) act(ctx context.Context, s *store.Store, ev switcher.Evaluation
 	if ev.LiveState == switcher.LiveUnattributed {
 		owner, verdict := e.resolveLive(ctx, s)
 		switch verdict {
-		case liveAdopted:
+		case liveowner.Adopted:
 			live = owner.UUID
 			if e.saidUnattributed {
 				e.saidUnattributed = false
 				e.logf("adopted the login Claude Code rotated for %s; it is live again by name", owner.Label())
 			}
-		case liveForeign:
+		case liveowner.Foreign:
 			foreign = true
 		default:
 			if !e.saidUnattributed {

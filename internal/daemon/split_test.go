@@ -14,6 +14,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/strategy"
 	"github.com/team-mintc/ccdaddy/internal/usage"
@@ -516,8 +517,8 @@ func TestAnOlderLoginIsNamedButNotAdopted(t *testing.T) {
 	e := engineFor(t, tokensAreFine, noFetch)
 	e.ResolveOwner = func(context.Context, string) (string, error) { asks++; return "u-1", nil }
 
-	if _, verdict := e.resolveStore(context.Background(), s, older); verdict != liveOwned {
-		t.Fatalf("verdict = %v, want liveOwned: the login is older than the stored one", verdict)
+	if _, verdict := e.resolveStore(context.Background(), s, older); verdict != liveowner.Owned {
+		t.Fatalf("verdict = %v, want owned: the login is older than the stored one", verdict)
 	}
 	stored, err := s.Credentials("u-1")
 	if err != nil {
@@ -533,5 +534,64 @@ func TestAnOlderLoginIsNamedButNotAdopted(t *testing.T) {
 	_, _ = e.resolveStore(context.Background(), s, older)
 	if asks != 1 {
 		t.Fatalf("the oracle was asked %d times about one login", asks)
+	}
+}
+
+// A login the record already names -- written by a `ccdad` command, or by a
+// daemon before a restart -- costs no ask, and it reaches the daemon's memory
+// as surely as an answer the oracle gave this daemon: the view names the
+// login from that memory, and a split that is never named is never repaired.
+func TestALoginTheRecordNamesIsRememberedWithoutAnAsk(t *testing.T) {
+	isolateEngine(t)
+	seedAccountExpiring(t, "u-1", "org-1", tickEpoch.Add(8*time.Hour))
+	s, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var older cclink.Blob
+	if err := json.Unmarshal([]byte(blobExpiring("RT-u-1-older", tickEpoch.Add(time.Hour))), &older); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WithSpentRecord(time.Second, func(st *store.SpentRecord) error {
+		st.NameLogin(store.LoginHash(cclink.LoginIdentity(older)), "u-1")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := engineFor(t, tokensAreFine, noFetch)
+	e.ResolveOwner = func(context.Context, string) (string, error) {
+		t.Error("the oracle was asked about a login the record names")
+		return "", nil
+	}
+
+	if _, verdict := e.resolveStore(context.Background(), s, older); verdict != liveowner.Owned {
+		t.Fatalf("verdict = %v, want owned", verdict)
+	}
+	if uuid, ok := e.ownerOf(cclink.LoginIdentity(older)); !ok || uuid != "u-1" {
+		t.Fatalf("the record's naming did not reach the daemon's memory: %q %v", uuid, ok)
+	}
+}
+
+// A naming whose adoption failed is in the record, and retrying it is held to
+// the oracle's interval: a store that keeps refusing is not retried every tick.
+func TestAFailedAdoptionIsRetriedFromTheRecordNoMoreThanOnceAnInterval(t *testing.T) {
+	isolateEngine(t)
+	seedAccountExpiring(t, "u-1", "org-1", tickEpoch.Add(time.Hour))
+	s := openEngineStore(t)
+	var newer cclink.Blob
+	mustUnmarshal(t, blobExpiring("RT-u-1-newer", tickEpoch.Add(8*time.Hour)), &newer)
+	tries := 0
+	t.Cleanup(liveowner.SetAdoptIntoForTest(func(*store.Store, store.Account, cclink.Blob) (liveowner.Verdict, error) {
+		tries++
+		return liveowner.Unresolved, errors.New("locking the ccdad store: timed out")
+	}))
+	e := engineFor(t, tokensAreFine, noFetch)
+	e.ResolveOwner = func(context.Context, string) (string, error) { return "u-1", nil }
+
+	for range 3 {
+		_, _ = e.resolveStore(context.Background(), s, newer)
+	}
+	if tries != 1 {
+		t.Fatalf("adoption was tried %d times inside one interval, want once", tries)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
@@ -119,4 +120,45 @@ func mustFileLogin(t *testing.T) cclink.Blob {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// A `ccdad` command wrote over a login Claude Code had refreshed while the
+// profile endpoint could not say whose it was, and kept it. No store holds it
+// any more, so nothing else would ever ask about it: the daemon names it from
+// where it was kept, adopts it into its account, and stops keeping it.
+func TestATickAdoptsALoginACommandKeptBeforeWritingOverIt(t *testing.T) {
+	isolateEngine(t)
+	seedAccount(t, "u-1", "org-1")
+	seedAccount(t, "u-2", "org-2")
+	writeLiveLoginRT(t, "RT-u-2", tickEpoch.Add(8*time.Hour))
+	var kept cclink.Blob
+	mustUnmarshal(t, blobExpiring("RT-u-1-rotated", tickEpoch.Add(16*time.Hour)), &kept)
+	if _, _, err := store.KeepLogin(kept); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, fetch := usageByToken("u-2")
+	defer srv.Close()
+	e := engineFor(t, tokensAreFine, fetch)
+	asked := 0
+	e.ResolveOwner = func(context.Context, string) (string, error) {
+		asked++
+		return "u-1", nil
+	}
+
+	tick(t, e)
+
+	creds, err := openEngineStore(t).Credentials("u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cclink.LoginIdentity(creds); got != "refresh:RT-u-1-rotated" {
+		t.Fatalf("u-1 stores %q, want the login the command kept", got)
+	}
+	if left, err := store.KeptLogins(); err != nil || len(left) != 0 {
+		t.Fatalf("still kept after it was adopted: %d (%v)", len(left), err)
+	}
+	if asked != 1 {
+		t.Fatalf("the oracle was asked %d times, want once", asked)
+	}
 }

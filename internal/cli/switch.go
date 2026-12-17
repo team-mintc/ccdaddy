@@ -202,6 +202,22 @@ func checkSwitchFlags(args []string, strategyName, model, providerName string) e
 	return nil
 }
 
+// liveAccountUUID is the managed account the credentials file holds, or "".
+func liveAccountUUID(s *store.Store) string {
+	live, err := cclink.Load()
+	if err != nil {
+		return ""
+	}
+	if a, ok := switcher.AttributeFile(live, s.Accounts(), s.Credentials); ok {
+		return a.UUID
+	}
+	return ""
+}
+
+// maxNamingAttempts bounds how often a switch names Claude Code's login again
+// after it changed under the write (switcher.ErrLiveLoginMoved).
+const maxNamingAttempts = 3
+
 func newSwitchCmd() *cobra.Command {
 	var force bool
 	var strategyName, model, providerName string
@@ -334,6 +350,17 @@ func newSwitchCmd() *cobra.Command {
 			// the credentials file — a different sequence, under a different
 			// lock, that the engine never asks for because an account with no
 			// quota windows has nothing for a usage-aware ranking to compare.
+			// Both paths below write over Claude Code's login, so a login
+			// there that nothing has stored is adopted -- or kept -- first,
+			// and the target's stored login is read after that: it may be the
+			// one just adopted. After the target is resolved and checked, so a
+			// switch that would write nothing asks nothing.
+			named, err := nameBeforeOverwrite(cmd, s)
+			if err != nil {
+				return err
+			}
+			// Attributed again: a login just adopted is an account's now.
+			liveUUID = liveAccountUUID(s)
 			creds, err := s.Credentials(target.UUID)
 			if err != nil {
 				return err
@@ -353,10 +380,26 @@ func newSwitchCmd() *cobra.Command {
 
 			// Attended: nobody is left guessing, so the executor reports rather
 			// than refuses. Its Unattended half is the daemon's.
-			res, err := switcher.Execute(s, switcher.Request{
-				Target: target, LiveUUID: liveUUID, Force: force, Departure: left,
-				Freshen: freshenWith(cmd.Context()),
-			})
+			//
+			// Against the stores as they were named: a login Claude Code wrote
+			// while this call waited for its locks is one nobody named or kept,
+			// so the call writes nothing, names it, and tries again -- a few
+			// times, because Claude Code refreshing twice inside one switch is
+			// already exceptional.
+			var res switcher.Result
+			for attempt := 1; ; attempt++ {
+				res, err = switcher.Execute(s, switcher.Request{
+					Target: target, LiveUUID: liveUUID, Force: force, Departure: left,
+					Freshen: freshenWith(cmd.Context()), Expect: named,
+				})
+				if !errors.Is(err, switcher.ErrLiveLoginMoved) || attempt == maxNamingAttempts {
+					break
+				}
+				if named, err = nameBeforeOverwrite(cmd, s); err != nil {
+					return err
+				}
+				liveUUID = liveAccountUUID(s)
+			}
 			// The unknown-key probe: drift in the credentials file is
 			// demonstrated, not hypothetical — six machine keys appeared after
 			// clauth's carry list was written. Merge preserves what it does not

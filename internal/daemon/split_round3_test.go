@@ -13,6 +13,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
 	"github.com/team-mintc/ccdaddy/internal/config"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/strategy"
 )
@@ -56,7 +57,7 @@ func TestAnOracleAnswerWhoseAdoptionFailedIsNotRemembered(t *testing.T) {
 
 	e := engineFor(t, tokensAreFine, noFetch)
 	e.ResolveOwner = func(context.Context, string) (string, error) { return "u-1", nil }
-	if _, verdict := e.resolveStore(context.Background(), s, newer); verdict != liveAdoptFailed {
+	if _, verdict := e.resolveStore(context.Background(), s, newer); verdict != liveowner.AdoptFailed {
 		t.Fatalf("verdict = %v, want adopt-failed: the adoption could not happen", verdict)
 	}
 	if _, ok := e.ownerOf(cclink.LoginIdentity(newer)); ok {

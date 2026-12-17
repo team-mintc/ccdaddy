@@ -375,3 +375,11 @@ func WithStore(fn func(*Store) error) error {
 	}
 	return s.mutate(func() error { return fn(s) })
 }
+
+// Tx is WithStore on a store already open: fn runs under the store lock
+// against this store's state re-read inside it, and what it changed is saved
+// once, or rolled back -- so a decision fn makes from what is stored is a
+// decision about what is stored at the moment it writes.
+func (s *Store) Tx(fn func(*Store) error) error {
+	return s.mutate(func() error { return fn(s) })
+}

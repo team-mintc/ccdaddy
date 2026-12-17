@@ -244,6 +244,9 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	if why, held := claudeCodeMayHold(st, uuid, rec, stores, oracle); held {
 		return "", fmt.Errorf("%w: %q %s", ErrLiveTokenStale, uuid, why)
 	}
+	if why, held := keptMayHold(st, uuid, rec, oracle, s.now()); held {
+		return "", fmt.Errorf("%w: %q %s", ErrLiveTokenStale, uuid, why)
+	}
 	return s.refresh(ctx, uuid, rec)
 }
 
@@ -670,6 +673,53 @@ func claudeCodeMayHold(st *store.Store, uuid string, rec record, stores cclink.L
 		}
 		return "may be the login Claude Code just refreshed: it holds a login ccdad has not named yet, " +
 			"and the daemon names and adopts it before any stale stored login is refreshed", true
+	}
+	return "", false
+}
+
+// keptMayHold is claudeCodeMayHold for the logins a `ccdad` command kept
+// before writing over them, because nobody could say whose they were
+// (store.KeptLogins): a login Claude Code had just refreshed is the only copy
+// of that account's grant, and the account's stored refresh token is the one
+// that refresh spent. Until the login is named, no stored login past use is
+// refreshed -- the same rule as for a login nobody has named in Claude Code's
+// own stores, for the same reason, lifted the same way: the daemon, or the
+// next command that writes over Claude Code's login, names it and adopts it
+// (liveowner.Namer.NameKept).
+//
+// A kept login provably a managed account's by local evidence (loginOwner) is
+// settled -- stored, or a generation the store moved past -- and holds
+// nothing, and neither does one the oracle has named as another account's or
+// nobody's. Unlike a login in Claude Code's stores, nothing is presenting a
+// kept one, so an older generation of uuid is no reason to hold uuid. What
+// does hold is a stored login that is not rec any more: a kept login adopted
+// and dropped by another process between the read of rec and this check
+// leaves no kept login behind, only the stored one it became, and rec is then
+// the spent generation. One whose access token has expired holds
+// nothing: the oracle cannot be asked about it any more, so nothing could ever
+// lift the hold. A kept login that cannot be read may be any of these, and is
+// a login that cannot be ruled out.
+func keptMayHold(st *store.Store, uuid string, rec record, oracle store.OracleRecord, now time.Time) (string, bool) {
+	kept, err := store.KeptLogins()
+	if err != nil {
+		return fmt.Sprintf("may be held by a login ccdad kept before writing over it, and those cannot be read (%v)", err), true
+	}
+	if stored, err := st.Credentials(uuid); err != nil || !isLiveLogin(rec, stored) {
+		return "has stored another login since this call read it", true
+	}
+	for _, k := range kept {
+		if !k.Nameable(now) || isLiveLogin(rec, k.Login) {
+			continue
+		}
+		if loginOwner(st, k.Login) != "" {
+			continue
+		}
+		if named, ok := oracle.NamedLogin(k.Hash); ok && named != uuid {
+			continue
+		}
+		return "may be the login Claude Code refreshed before a switch wrote over it: ccdad kept that login " +
+			"because nobody could say whose it was, and names and adopts it before any stale stored login is " +
+			"refreshed", true
 	}
 	return "", false
 }

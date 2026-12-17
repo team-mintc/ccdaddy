@@ -36,7 +36,7 @@ func spentMachine(t *testing.T) *cclinktest.Keychain {
 
 // recordUnstoredLogin is the daemon's record of the profile endpoint naming
 // newer as uuid's and storing it failing, with spent the stored login it
-// replaced (daemon.Engine.nameUnstored).
+// replaced (liveowner.Unstored).
 func recordUnstoredLogin(t *testing.T, uuid, newer, spent string) {
 	t.Helper()
 	if err := store.WithSpentRecord(time.Second, func(st *store.SpentRecord) error {
@@ -56,6 +56,7 @@ func recordUnstoredLogin(t *testing.T, uuid, newer, spent string) {
 func TestASpentStoredLoginStaysHeldWhenTheNewerLoginIsRotatedAgainBeforeItIsNamed(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
+	profileDown(t)
 	spentMachine(t)
 	writeLiveFile(t, liveLoginJSON("RT-uuid-chip-rotated-again", ""))
 
@@ -74,23 +75,27 @@ func TestASpentStoredLoginStaysHeldWhenTheNewerLoginIsRotatedAgainBeforeItIsName
 	}
 }
 
-func TestSwitchDoesNotInstallAStoredLoginANewerOneHasSpent(t *testing.T) {
+// The daemon named the newer login chip's and could not store it, so chip's
+// stored refresh token is spent. A switch to chip does not install it: it
+// adopts the newer login first, from what the daemon recorded -- no request,
+// the endpoint has answered already -- and installs that.
+func TestSwitchAdoptsTheNewerLoginInsteadOfInstallingTheSpentOne(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
 	kc := spentMachine(t)
 
 	code, _, stderr, _ := runRoot(t, "switch", "chip@example.com")
-	if code != ExitBlocked {
-		t.Fatalf("exit = %d, want %d; stderr:\n%s", code, ExitBlocked, stderr)
+	if code != ExitOK {
+		t.Fatalf("exit = %d, want %d; stderr:\n%s", code, ExitOK, stderr)
 	}
-	if !strings.Contains(stderr, "already spent") {
-		t.Fatalf("the refusal does not say the stored refresh token is spent:\n%s", stderr)
+	if got := storedRefreshOf(t, "uuid-chip"); got != "refresh:RT-uuid-chip-newer" {
+		t.Fatalf("chip stores %q, want the newer login the daemon could not store", got)
+	}
+	if secret, _ := kc.Secret(); !strings.Contains(secret, "RT-uuid-chip-newer") {
+		t.Fatalf("the item holds %s, want chip's newer login", secret)
 	}
 	if got := liveFileNow(t); !strings.Contains(got, "RT-uuid-chip-newer") {
-		t.Fatalf("the newer login was written over with the spent one:\n%s", got)
-	}
-	if secret, _ := kc.Secret(); !strings.Contains(secret, "RT-uuid-support") {
-		t.Fatalf("the item was written: %s", secret)
+		t.Fatalf("the newer login was written over:\n%s", got)
 	}
 }
 
@@ -276,11 +281,14 @@ func TestAHoldOnlyALoginCanLiftSaysSoEverywhere(t *testing.T) {
 func TestAHoldBehindAnUnnamedLoginSaysTheDaemonMayStillStoreIt(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
+	profileDown(t)
 	spentMachine(t)
 	writeLiveFile(t, liveLoginJSON("RT-uuid-chip-rotated-again", ""))
 
 	_, _, stderr, _ := runRoot(t, "switch", "chip@example.com")
-	if !strings.Contains(stderr, "profile endpoint") || !strings.Contains(stderr, "ccdad add claude") {
+	// The refusal itself, not the note before it about keeping the login.
+	_, refusal, _ := strings.Cut(stderr, "Not switching")
+	if !strings.Contains(refusal, "profile endpoint") || !strings.Contains(refusal, "ccdad add claude") {
 		t.Errorf("the refusal does not say the daemon may still name the login, and what to do if not:\n%s", stderr)
 	}
 }

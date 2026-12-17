@@ -257,6 +257,26 @@ must reference accounts by `uuid` or `alias`.
   `TestALoginClaudeCodeRotatedIsNotSpentBeforeItIsAdopted`,
   `TestATickAdoptsAClaudeCodeRefreshWithNoSwitchPlanned` and
   `TestALoginNamedForeignIsRecordedForEveryProcess`.
+- **A manual switch no longer throws away the login Claude Code just
+  refreshed.** With no daemon running, nothing took the new pair into ccdad's
+  copy, so `ccdad switch` wrote over the only copy of it, and switching back
+  later installed the refresh token that refresh had spent, logging the
+  account out. `ccdad switch`, and `ccdad add --activate`, which write over
+  Claude Code's login the same way, now ask the profile endpoint whose a
+  login ccdad cannot name is before writing, and take it into that account's
+  copy, through the same code the daemon uses. Nothing changes on screen when
+  that works. When the endpoint cannot say, the switch still goes ahead, but
+  the login is kept in `~/.ccdad/unnamed-logins/` first, and the daemon or
+  the next such command names it and takes it in from there; until then, as
+  for a login Claude Code holds that nobody has named, no stored login whose
+  token has run out is refreshed. A login that can be neither named nor kept
+  is not written over: the command refuses instead. A kept login whose access
+  token expires before it can be named stays in that directory but is no
+  longer asked about, and no longer holds anything. Pinned by
+  `TestSwitchAdoptsTheLoginClaudeCodeRefreshedBeforeWritingOverIt`,
+  `TestSwitchKeepsALoginItCannotNameAndAdoptsItLater`,
+  `TestATickAdoptsALoginACommandKeptBeforeWritingOverIt` and
+  `TestAKeptLoginNobodyHasNamedHoldsEveryStaleStoredLogin`.
 
 ## [0.31.0] — 2026-11-12
 

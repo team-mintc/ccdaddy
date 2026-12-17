@@ -183,6 +183,7 @@ func TestSwitchToACodexAccountByIndexRepoints(t *testing.T) {
 func TestSwitchInstallsAnAPIKeyAccount(t *testing.T) {
 	isolate(t)
 	stubEnvironment(t, false, false)
+	profileSaysNobodyHere(t)
 	const key = "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV"
 	if err, _, _ := runCmd(t, newAddTokenCmd(), key); err != nil {
 		t.Fatal(err)
@@ -264,6 +265,7 @@ func TestSwitchToALoginClearsCcdadsStoredAPIKey(t *testing.T) {
 // operator still has to be told a new key exists.
 func TestSwitchWarnsAboutUnknownKeysAndPreservesThem(t *testing.T) {
 	claude := isolate(t)
+	profileSaysNobodyHere(t)
 	seedAccount(t, "u-1", "a@example.com")
 
 	live := `{"claudeAiOauth":{"accessToken":"OTHER","refreshToken":"OTHER-RT"},"somethingNew":{"a":1}}`
@@ -1117,6 +1119,7 @@ func TestATargetlessSwitchNamesWhyTheCreditGateRefused(t *testing.T) {
 func TestSwitchToAnAPIKeyLeavesTheLoginAloneWhenTheConfigCannotBeWritten(t *testing.T) {
 	claude := isolate(t)
 	stubEnvironment(t, false, false)
+	profileSaysNobodyHere(t)
 	if err, _, _ := runCmd(t, newAddTokenCmd(), "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV"); err != nil {
 		t.Fatal(err)
 	}
@@ -1182,6 +1185,7 @@ func TestSwitchToALoginLeavesAForeignAPIKeyAlone(t *testing.T) {
 func TestSwitchToAnAPIKeyWarnsWhenItRemovesAnUnmanagedLogin(t *testing.T) {
 	isolate(t)
 	stubEnvironment(t, false, false)
+	profileSaysNobodyHere(t)
 	if err, _, _ := runCmd(t, newAddTokenCmd(), "sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV"); err != nil {
 		t.Fatal(err)
 	}

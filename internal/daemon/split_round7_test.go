@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
@@ -25,9 +26,7 @@ func TestAFailedAdoptionRacingALaterStoredLoginHoldsNothing(t *testing.T) {
 	var g1 cclink.Blob
 	mustUnmarshal(t, blobExpiring("RT-u-1-g1", tickEpoch.Add(8*time.Hour)), &g1)
 
-	saved := adoptInto
-	t.Cleanup(func() { adoptInto = saved })
-	adoptInto = func(s *store.Store, a store.Account, _ cclink.Blob) error {
+	t.Cleanup(liveowner.SetAdoptIntoForTest(func(s *store.Store, a store.Account, _ cclink.Blob) (liveowner.Verdict, error) {
 		// Another process stores G2 while this adoption waits, and this one
 		// fails.
 		other := openEngineStore(t)
@@ -37,12 +36,12 @@ func TestAFailedAdoptionRacingALaterStoredLoginHoldsNothing(t *testing.T) {
 		if err := other.Add(cur, g2); err != nil {
 			t.Fatal(err)
 		}
-		return errors.New("locking the ccdad store: timed out")
-	}
+		return liveowner.Unresolved, errors.New("locking the ccdad store: timed out")
+	}))
 
 	e := engineFor(t, tokensAreFine, noFetch)
 	e.ResolveOwner = func(context.Context, string) (string, error) { return "u-1", nil }
-	if _, verdict := e.resolveStore(context.Background(), openEngineStore(t), g1); verdict != liveAdoptFailed {
+	if _, verdict := e.resolveStore(context.Background(), openEngineStore(t), g1); verdict != liveowner.AdoptFailed {
 		t.Fatalf("verdict = %v, want adopt-failed", verdict)
 	}
 	st, err := store.LoadSpentRecord()

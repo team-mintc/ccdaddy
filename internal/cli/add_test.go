@@ -463,6 +463,7 @@ func TestAddTokenRefusesToActivateASetupToken(t *testing.T) {
 func TestAddTokenActivatesAnAPIKey(t *testing.T) {
 	isolate(t)
 	stubEnvironment(t, false, false)
+	profileSaysNobodyHere(t)
 	// A login already in place, so the removal half is observable at all: with
 	// an empty credentials file both a correct and a broken implementation leave
 	// nothing behind.

@@ -195,3 +195,73 @@ func TestAnUnreadableFileBehindTheItemSpendsNoRefreshToken(t *testing.T) {
 		t.Fatalf("AccessToken = (%q, %v), want ErrLivenessUnknown and no request spent", got, err)
 	}
 }
+
+// keep has a `ccdad` command keep rec as a login it was about to write over
+// while nobody could say whose it was (store.KeepLogin).
+func keep(t *testing.T, rec json.RawMessage) {
+	t.Helper()
+	var login cclink.Blob
+	if err := json.Unmarshal([]byte(`{"claudeAiOauth":`+string(rec)+`}`), &login); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.KeepLogin(login); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A switch wrote over a login Claude Code had just refreshed, and nobody could
+// say whose it was, so the command kept it. It is out of Claude Code's stores
+// now, and still the only copy of some account's grant: the stored refresh
+// token of that account is the one the refresh spent. It holds every stale
+// stored login, as it did while it sat in a store -- until it can no longer be
+// named, when nothing could lift the hold.
+func TestAKeptLoginNobodyHasNamedHoldsEveryStaleStoredLogin(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		left time.Duration
+		held bool
+	}{
+		{"while the oracle can still name it", 7 * time.Hour, true},
+		{"once its access token has expired", -time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolate(t)
+			seed(t, "u-1", oauthRecord("a1", "r1", time.Now().Add(-time.Hour), ""))
+			seed(t, "u-2", oauthRecord("a2", "r2", time.Now().Add(7*time.Hour), ""))
+			writeLive(t, oauthRecord("a2", "r2", time.Now().Add(7*time.Hour), ""))
+			keep(t, oauthRecord("KEPT-AT", "KEPT-RT", time.Now().Add(tc.left), ""))
+
+			src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
+				if tc.held {
+					t.Error("the token endpoint was called while a kept login nobody has named held it")
+				}
+				_, _ = io.WriteString(w, tokenResponse("b1", "s1", 28800))
+			})
+			got, err := src.AccessToken(context.Background(), "u-1")
+			switch {
+			case tc.held && !errors.Is(err, ErrLiveTokenStale):
+				t.Fatalf("AccessToken(u-1) = (%q, %v), want ErrLiveTokenStale and no request spent", got, err)
+			case !tc.held && (err != nil || got != "b1"):
+				t.Fatalf("AccessToken(u-1) = (%q, %v), want u-1 refreshed", got, err)
+			}
+		})
+	}
+}
+
+// A kept login a managed account stores now -- adopted since -- is settled,
+// and holds nothing.
+func TestAKeptLoginAnAccountStoresHoldsNothing(t *testing.T) {
+	isolate(t)
+	seed(t, "u-1", oauthRecord("a1", "r1", time.Now().Add(-time.Hour), ""))
+	kept := oauthRecord("KEPT-AT", "KEPT-RT", time.Now().Add(7*time.Hour), "")
+	seed(t, "u-2", kept)
+	writeLive(t, kept)
+	keep(t, kept)
+
+	src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, tokenResponse("b1", "s1", 28800))
+	})
+	if got, err := src.AccessToken(context.Background(), "u-1"); err != nil || got != "b1" {
+		t.Fatalf("AccessToken(u-1) = (%q, %v), want u-1 refreshed", got, err)
+	}
+}

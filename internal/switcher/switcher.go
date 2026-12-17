@@ -45,6 +45,12 @@ var ErrNoLogin = errors.New("this account has no Claude Code login to install")
 var ErrStoredLoginMoved = errors.New("the account's stored login changed while the switch waited for " +
 	"Claude Code's locks, so nothing was written; run it again")
 
+// ErrLiveLoginMoved is an attended switch that passed Request.Expect and found
+// a store holding a different login under the lock: one written after the
+// caller named what it was about to write over. Nothing was written.
+var ErrLiveLoginMoved = errors.New("Claude Code's login changed while the switch waited for its locks, " +
+	"so nothing was written; run it again")
+
 // Installable reports whether an account can become the live login at all.
 //
 // A SETUP-TOKEN account is stored but has no claudeAiOauth record and no file
@@ -221,6 +227,14 @@ type Request struct {
 	// asks only about the store Claude Code reads first, and a decision about a
 	// split login is a decision about both -- a /login that landed in the file
 	// while this call waited for the lock is a change LiveUUID cannot see.
+	//
+	// An ATTENDED call may pass it too, and then it is what the stores held
+	// when the caller last named their logins (a `ccdad` command adopts or
+	// keeps a login nothing has stored before writing over it). A store that
+	// holds a different login under the lock -- Claude Code refreshed in
+	// between -- holds one nobody has named or kept, and the call answers
+	// ErrLiveLoginMoved, writing nothing, so the caller names it and tries
+	// again.
 	Expect *StoresAt
 
 	// Sync marks a write that carries out a login one store already holds
@@ -625,6 +639,9 @@ func Execute(s *store.Store, req Request) (Result, error) {
 		if req.Unattended && res.Claim.StandDown {
 			res.Outcome = Contended
 			return nil, cclink.ErrNoChange
+		}
+		if !req.Unattended && req.Expect != nil && res.Before.At() != *req.Expect {
+			return nil, ErrLiveLoginMoved
 		}
 		if req.Unattended && req.Expect != nil {
 			if res.Before.At() != *req.Expect {

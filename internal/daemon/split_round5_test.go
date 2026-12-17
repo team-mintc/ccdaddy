@@ -8,6 +8,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
 	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
@@ -30,7 +31,7 @@ func spendStoredLogin(t *testing.T, e *Engine, uuid string) {
 }
 
 // failToStore is the daemon's record of the identity oracle naming login as
-// uuid's and storing it failing, against what uuid stores now (nameUnstored).
+// uuid's and storing it failing, against what uuid stores now (liveowner.Unstored).
 func failToStore(t *testing.T, e *Engine, uuid, login string) {
 	t.Helper()
 	s := openEngineStore(t)
@@ -44,7 +45,7 @@ func failToStore(t *testing.T, e *Engine, uuid, login string) {
 	}
 	var b cclink.Blob
 	mustUnmarshal(t, login, &b)
-	e.nameUnstored(a, b, stored)
+	e.recorder().Write(liveowner.Unstored(a, b, stored))
 }
 
 // passSees has e take a pass's verdict on which stored logins are spent, from
