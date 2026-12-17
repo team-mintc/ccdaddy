@@ -277,6 +277,7 @@ Run `ccdad <command> --help` for exact flags and argument handling.
 | `ccdad setup-path` | Register executable directories in shell startup files |
 | `ccdad export` / `import` / `bootstrap` | Transfer or provision account stores |
 | `ccdad mcp install` / `uninstall` | Register the MCP server with Claude Code |
+| `ccdad app [--mini]` | Open the desktop app window; `--mini` is a small always-on-top one |
 | `ccdad doctor` | Diagnose credentials, routing, configuration, and daemon health |
 | `ccdad update` | Install a verified release |
 | `ccdad uninstall` | Remove ccdad |
@@ -782,6 +783,14 @@ trust the file only after `/v1/health` returns the right proof for a fresh
 nonce. Send that probe without the token, so whatever holds the port never
 sees it. `ccdad doctor`'s `local-api` row runs that check and reports the
 result. The row is never a failure.
+
+`ccdad app` opens the dashboard in a desktop window, and `ccdad app --mini` in
+a small borderless window that stays on top and is dragged by its background.
+On Windows the window is built into `ccdad.exe` and needs the Microsoft Edge
+WebView2 runtime, which current Windows releases include; without it, the
+command names the Evergreen runtime download. On macOS the command opens
+`Ccdad.app`, and on Linux it runs `ccdad-desktop`, each installed separately.
+Without a desktop session the command opens nothing and explains why.
 
 ### Environment
 

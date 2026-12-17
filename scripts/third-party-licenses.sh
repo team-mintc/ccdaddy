@@ -67,6 +67,10 @@ mods=$(
 # loops below would run in a pipeline subshell and take only that subshell with
 # it, leaving a truncated file behind and an exit status of zero -- which is the
 # one failure mode a generated legal file must not have.
+# module=file pairs. go-webview2's loader package embeds Microsoft's
+# WebView2Loader.dll, which ships under its own BSD-3-Clause notice.
+nested="github.com/jchv/go-webview2=webviewloader/sdk/LICENSE.txt"
+
 licenses=""
 while read -r path version; do
 	[ -n "$path" ] || continue
@@ -87,6 +91,16 @@ while read -r path version; do
 	[ -n "$found" ] || die "no license file for $path@$version under $dir"
 	licenses="$licenses$path $version $found
 "
+	# A notice the module carries for code it embeds from someone else, which
+	# its own LICENSE does not cover. It is listed under the embedded
+	# component's directory, so the header names what it is for.
+	for entry in $nested; do
+		[ "${entry%%=*}" = "$path" ] || continue
+		rel=${entry#*=}
+		[ -f "$dir/$rel" ] || die "no embedded notice $rel in $path@$version"
+		licenses="$licenses$path/$(dirname -- "$rel") $version $dir/$rel
+"
+	done
 done <<EOF
 $mods
 EOF

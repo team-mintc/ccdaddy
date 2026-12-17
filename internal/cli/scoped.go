@@ -267,6 +267,13 @@ var scopedSessionAllowed = map[string]bool{
 	// in here as from outside, and it writes nothing at all.
 	"ccdad runway": true,
 
+	// The app window writes nothing of Claude Code's. It shows what the
+	// daemon serves through the local API, which reads ccdad's own store, and
+	// the only file it writes is its window position, also in ccdad's store.
+	// The view is the daemon's, not the session's, from inside a session as
+	// from outside it.
+	"ccdad app": true,
+
 	// The terminal dashboard reads the same three documents `status` does,
 	// through the same function, so its answer is the true one for the shell it
 	// was asked in exactly as `list` and `which` are.

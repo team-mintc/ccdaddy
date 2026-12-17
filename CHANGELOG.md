@@ -51,9 +51,23 @@ must reference accounts by `uuid` or `alias`.
   icon in four states, `ok`, `switching`, `warn` and `error`: macOS template
   images at 18 and 36 px, Windows `.ico` files at 16 to 32 px and Linux PNGs
   at 22 and 44 px. The states differ by a badge shape, not only by colour, so
-  they still read in a monochrome menu bar. Nothing uses them yet;
-  `assets/desktop/README.md` names each file and `PROVENANCE.md` records how
+  they still read in a monochrome menu bar. The Windows app window below
+  uses `app.ico`; `assets/desktop/README.md` names each file and `PROVENANCE.md` records how
   each was made.
+- **`ccdad app [--mini]` opens the desktop app window.** On Windows it is a
+  native window hosting the Microsoft Edge WebView2 control, built without
+  cgo; `--mini` opens a 340x240 borderless, always-on-top window that is
+  dragged by its background and reopens where it was left (the position is
+  kept in `app-window.json` in the store). Each mode is a single instance: a
+  second launch brings the first window forward. The window loads only the
+  address `ccdad app-url` prints and keeps navigation on that origin; web
+  links open in the browser. Without the WebView2 runtime it shows a message
+  naming the Evergreen runtime download and exits 4. On macOS the command
+  opens `Ccdad.app`, and on Linux it runs `ccdad-desktop` from `PATH`; when
+  either is missing it says what to install. A machine without a desktop
+  session is refused with exit 4 and the detection's reason.
+  `THIRD-PARTY-LICENSES.txt` now also reproduces the notice for Microsoft's
+  WebView2 loader, which the Windows binary embeds.
 
 - **`ccdad-desktop`, a native window for Linux desktops.** A separate
   program, built from its own Go module under `desktop/linux` so the `ccdad`

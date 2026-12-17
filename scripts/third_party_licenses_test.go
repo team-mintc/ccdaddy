@@ -79,3 +79,26 @@ func TestThirdPartyLicensesCoversEveryReleaseTarget(t *testing.T) {
 			release, generator)
 	}
 }
+
+// The Windows app window links go-webview2's loader package, and that package
+// embeds Microsoft's WebView2Loader.dll in the binary. The DLL's BSD-3-Clause
+// notice sits beside it in the module, not in the module's own LICENSE, so a
+// generator that read only top-level license files would ship the DLL with no
+// notice at all.
+func TestThirdPartyLicensesCarriesTheEmbeddedWebView2LoaderNotice(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "THIRD-PARTY-LICENSES.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	if !strings.Contains(text, "\n  github.com/jchv/go-webview2 ") {
+		t.Skip("go-webview2 is not linked")
+	}
+	i := strings.Index(text, "\ngithub.com/jchv/go-webview2/webviewloader/sdk ")
+	if i < 0 {
+		t.Fatal("go-webview2 is linked but its embedded WebView2Loader notice is not reproduced")
+	}
+	if !strings.Contains(text[i:], "Copyright (C) Microsoft Corporation") {
+		t.Error("the webviewloader/sdk entry is not Microsoft's notice")
+	}
+}
