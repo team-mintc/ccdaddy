@@ -1,9 +1,8 @@
 # Desktop icons
 
 Icons for the desktop shells: the app icon and the tray / menu-bar status icon in
-four states. How each file was made, with hashes, is in
-[PROVENANCE.md](PROVENANCE.md). The paths below are a contract other parts of the
-tree build against; do not rename them.
+four states. The paths below are a contract other parts of the tree build
+against; do not rename them.
 
 ## App icon (`app/`)
 

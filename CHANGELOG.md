@@ -52,8 +52,7 @@ must reference accounts by `uuid` or `alias`.
   images at 18 and 36 px, Windows `.ico` files at 16 to 32 px and Linux PNGs
   at 22 and 44 px. The states differ by a badge shape, not only by colour, so
   they still read in a monochrome menu bar. The Windows app window below
-  uses `app.ico`; `assets/desktop/README.md` names each file and `PROVENANCE.md` records how
-  each was made.
+  uses `app.ico`; `assets/desktop/README.md` names each file.
 - **`ccdad app [--mini]` opens the desktop app window.** On Windows it is a
   native window hosting the Microsoft Edge WebView2 control, built without
   cgo; `--mini` opens a 340x240 borderless, always-on-top window that is
