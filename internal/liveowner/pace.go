@@ -2,8 +2,11 @@ package liveowner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
@@ -37,26 +40,110 @@ var ErrAskHeld = errors.New("the profile endpoint was asked less than a minute a
 // It is one bound and not one per caller because the daemon and `ccdad auto`
 // are the same engine, the second with nothing detached: two copies of the
 // cadence are two chances for one of them to ask every second.
+//
+// One bound shared by every login it is asked about, and so it is shared
+// FAIRLY: when the interval runs out, the login asked least recently takes
+// it. Claude Code's two stores can hold two different logins nobody has
+// named, and a pass names them in the same order every time -- the keychain
+// item's first. A bound that went to whichever asked first would spend every
+// minute on the item's login, refused say, while the file's -- which may be
+// the account's only live grant -- expired unasked.
 type Pace struct {
+	mu   sync.Mutex
 	next time.Time
+	// asked is when each key last took the interval.
+	asked map[string]time.Time
+	// held is when each key was last refused one, while it was. A key held
+	// within the last MinAskInterval is still contending: the loops pass once
+	// a second, and a login that stopped asking -- named, or gone from the
+	// store -- stops contending a minute later.
+	held map[string]time.Time
 }
 
-// take reports whether the oracle may be asked at now, and if it may, holds
-// the next ask for MinAskInterval.
-func (p *Pace) take(now time.Time) bool {
-	if now.Before(p.next) {
+// take reports whether key may ask at now, and if it may, holds the next ask
+// of any key for MinAskInterval.
+//
+// An open interval goes to key only if no other contending key has waited
+// longer for it -- asked less recently, or never. One that has is left to
+// take it, which it does on its own turn of the same pass.
+func (p *Pace) take(key string, now time.Time) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.held == nil {
+		p.asked, p.held = map[string]time.Time{}, map[string]time.Time{}
+	}
+	for k, at := range p.held {
+		if now.Sub(at) >= MinAskInterval {
+			delete(p.held, k)
+		}
+	}
+	for k, at := range p.asked {
+		if now.Sub(at) >= forgetAsked {
+			delete(p.asked, k)
+		}
+	}
+	if now.Before(p.next) || p.waitedLonger(key) {
+		p.held[key] = now
 		return false
 	}
 	p.next = now.Add(MinAskInterval)
+	p.asked[key] = now
+	delete(p.held, key)
 	return true
 }
 
-// Take is take for a caller paced like the oracle that is not asking it: a
-// kept login's refresh (Namer.MayRefresh).
-func (p *Pace) Take(now time.Time) bool { return p.take(now) }
+// waitedLonger reports whether another contending key was asked less recently
+// than key. A key never asked was asked least recently of all.
+func (p *Pace) waitedLonger(key string) bool {
+	mine := p.asked[key]
+	for k := range p.held {
+		if k != key && p.asked[k].Before(mine) {
+			return true
+		}
+	}
+	return false
+}
 
-// Reset lets the next ask through at once.
-func (p *Pace) Reset() { p.next = time.Time{} }
+// forgetAsked is how long a key's last ask is remembered. A key forgotten
+// counts as never asked, which only moves it to the front; the bound is what
+// keeps the map from growing with every token a long-running daemon has seen.
+const forgetAsked = time.Hour
+
+// loginKey is the key a login takes the interval under, an ask about it and a
+// retried adoption of it (Known) alike: one login is one turn, and a retry
+// held for another login's turn must not come back as an ask of its own.
+// Keyed by the login's hash, so the pace holds no token.
+func loginKey(loginIdentity string) string { return "login:" + store.LoginHash(loginIdentity) }
+
+// askKey is the key an ask takes the interval under: the login it is about
+// (askingAbout), or, asked about no login, a digest of its bearer.
+func askKey(ctx context.Context, token string) string {
+	if id, ok := ctx.Value(loginKeyCtx{}).(string); ok && id != "" {
+		return loginKey(id)
+	}
+	sum := sha256.Sum256([]byte(token))
+	return "token:" + hex.EncodeToString(sum[:])
+}
+
+type loginKeyCtx struct{}
+
+// askingAbout is ctx carrying the login an ask is about, by its LoginIdentity.
+func askingAbout(ctx context.Context, loginIdentity string) context.Context {
+	return context.WithValue(ctx, loginKeyCtx{}, loginIdentity)
+}
+
+// Take is take for a caller paced like the oracle that is not asking it: a
+// kept login's refresh (Namer.MayRefresh). It takes the interval under one
+// key of its own, so a Pace used only through Take is the plain bound.
+func (p *Pace) Take(now time.Time) bool { return p.take("take", now) }
+
+// Reset lets the next ask through at once, to whichever login has waited
+// longest.
+func (p *Pace) Reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.next = time.Time{}
+}
 
 // Ask is ask, held to MinAskInterval on the clock now.
 //
@@ -73,7 +160,7 @@ func (p *Pace) Reset() { p.next = time.Time{} }
 // so it answers the same, and nothing is written over it.
 func (p *Pace) Ask(now func() time.Time, ask Resolver) Resolver {
 	return func(ctx context.Context, token string) (string, error) {
-		if !p.take(now()) {
+		if !p.take(askKey(ctx, token), now()) {
 			return "", ErrAskHeld
 		}
 		return ask(ctx, token)
@@ -94,7 +181,7 @@ func (p *Pace) Known(rec store.OracleRecord, id string, now time.Time) (string, 
 	if !ok {
 		return "", false
 	}
-	if _, newer, failed := rec.SpentStoredLogin(uuid); failed && newer == hash && !p.take(now) {
+	if _, newer, failed := rec.SpentStoredLogin(uuid); failed && newer == hash && !p.take(loginKey(id), now) {
 		return "", false
 	}
 	return uuid, true

@@ -41,6 +41,17 @@ must reference accounts by `uuid` or `alias`.
   behind the dashboard model now end with the computation's context, and a
   snapshot cut short is refused rather than served as a dashboard with no
   live login (`TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain`).
+- **Two different logins nobody has named share the profile endpoint's one
+  request a minute.** The pace went to whichever login asked first, and a
+  pass names the keychain item's before the file's, so with an unnamed login
+  in each store the item's took every minute -- refused, say -- while the
+  file's, possibly the account's only live grant, expired unasked. The
+  minute now goes to the login asked least recently, and both are asked
+  within two minutes (`TestTwoUnnamedLoginsAreBothAskedWithinTwoIntervals`).
+  A login that stops asking stops holding the minute a minute later
+  (`TestALoginThatStopsAskingStopsHoldingTheInterval`), and a retried
+  adoption held for another login's turn no longer comes back as a profile
+  request about its own login (`TestAHeldAdoptionRetryDoesNotBecomeAnAsk`).
 - **The cask asks for macOS as `depends_on macos: :sonoma`,** the form
   `brew style` accepts, not the deprecated `">= :sonoma"` string.
 

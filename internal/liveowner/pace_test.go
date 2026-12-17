@@ -8,6 +8,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/provider"
 	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/switcher"
 )
 
 // A kept login whose adoption failed is retried at the pace's interval, and
@@ -99,5 +100,117 @@ func TestASupersededLoginIsNeverAdopted(t *testing.T) {
 	}
 	if got := cclink.LoginIdentity(creds); got != "refresh:RT-a-1" {
 		t.Fatalf("a stores %q, want the login it stored last", got)
+	}
+}
+
+// Two different logins nobody has named, one in each of Claude Code's stores,
+// share the one ask a minute, and both are asked within two intervals. A pass
+// names the keychain item's first, and the pace used to go to whichever asked
+// first: the item's login took every minute, refused each time, and the
+// file's -- which may be the account's only live grant -- expired unasked.
+func TestTwoUnnamedLoginsAreBothAskedWithinTwoIntervals(t *testing.T) {
+	s := isolate(t)
+	item, file := login(t, "RT-item", epoch.Add(time.Hour)), login(t, "RT-file", epoch.Add(8*time.Hour))
+	stores := cclink.LoginStores{Item: item, File: file}
+	view := switcher.LoginView{
+		HasItem: true,
+		Item:    switcher.StoreHolder{State: switcher.LiveUnattributed, ID: cclink.LoginIdentity(item)},
+		File:    switcher.StoreHolder{State: switcher.LiveUnattributed, ID: cclink.LoginIdentity(file)},
+	}
+	var pace Pace
+	now := epoch
+	asked := map[string]int{}
+	n := Namer{
+		Known: func(id string) (string, bool) { return pace.Known(store.LoadOracleRecord(), id, now) },
+		Ask: pace.Ask(func() time.Time { return now }, func(_ context.Context, token string) (string, error) {
+			asked[token]++
+			return "", context.DeadlineExceeded
+		}),
+		Rec: &logRecorder{},
+	}
+
+	// One pass a second, as the daemon's tick and `ccdad auto` turn.
+	for ; now.Before(epoch.Add(2 * MinAskInterval)); now = now.Add(time.Second) {
+		n.NameStores(context.Background(), s, stores, view, nil)
+	}
+	if asked["AT-RT-item"] != 1 || asked["AT-RT-file"] != 1 {
+		t.Fatalf("asked %v in two intervals, want each login asked once", asked)
+	}
+}
+
+// A login that stops asking -- named meanwhile, or gone from its store --
+// stops holding the interval for the rest a minute after it last asked. Left
+// waiting for good, it would hold every other login unasked forever.
+func TestALoginThatStopsAskingStopsHoldingTheInterval(t *testing.T) {
+	var pace Pace
+	now := epoch
+	asked := map[string]int{}
+	ask := pace.Ask(func() time.Time { return now }, func(_ context.Context, token string) (string, error) {
+		asked[token]++
+		return "", context.DeadlineExceeded
+	})
+	// Both ask every second through the first interval; a takes it.
+	for ; now.Before(epoch.Add(MinAskInterval)); now = now.Add(time.Second) {
+		_, _ = ask(context.Background(), "AT-a")
+		_, _ = ask(context.Background(), "AT-b")
+	}
+	// The next is b's: b has waited longer. But b never asks again.
+	if _, err := ask(context.Background(), "AT-a"); err != ErrAskHeld {
+		t.Fatalf("a took the interval b has waited longer for: %v", err)
+	}
+	for ; now.Before(epoch.Add(2 * MinAskInterval)); now = now.Add(time.Second) {
+		_, _ = ask(context.Background(), "AT-a")
+	}
+	if asked["AT-a"] != 2 || asked["AT-b"] != 0 {
+		t.Fatalf("asked %v, want a twice: b stopped asking a minute before the second", asked)
+	}
+}
+
+// A retried adoption held for another login's turn is held as that login's
+// turn, and does not come back as an ask about it. Pace.Known answers a held
+// retry as not known, so Name goes on to ask the oracle about the same login;
+// keyed apart, that ask was a second turn for one login and a request about a
+// login the record already names.
+func TestAHeldAdoptionRetryDoesNotBecomeAnAsk(t *testing.T) {
+	s := isolate(t)
+	a := store.Account{Provider: provider.Claude, UUID: "uuid-a", Email: "a@example.com"}
+	stored := login(t, "RT-a-0", epoch.Add(time.Hour))
+	if err := s.Add(a, stored); err != nil {
+		t.Fatal(err)
+	}
+	newer := login(t, "RT-a-1", epoch.Add(8*time.Hour))
+	if err := store.WithSpentRecord(time.Second, func(st *store.SpentRecord) error {
+		Unstored(a, newer, stored).ApplyTo(st)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer SetAdoptIntoForTest(func(*store.Store, store.Account, cclink.Blob) (Verdict, error) {
+		return 0, context.DeadlineExceeded
+	})()
+	unnamed := login(t, "RT-file", epoch.Add(8*time.Hour))
+	stores := cclink.LoginStores{Item: newer, File: unnamed}
+	view := switcher.LoginView{
+		HasItem: true,
+		Item:    switcher.StoreHolder{State: switcher.LiveUnattributed, ID: cclink.LoginIdentity(newer)},
+		File:    switcher.StoreHolder{State: switcher.LiveUnattributed, ID: cclink.LoginIdentity(unnamed)},
+	}
+	var pace Pace
+	now := epoch
+	asked := map[string]int{}
+	n := Namer{
+		Known: func(id string) (string, bool) { return pace.Known(store.LoadOracleRecord(), id, now) },
+		Ask: pace.Ask(func() time.Time { return now }, func(_ context.Context, token string) (string, error) {
+			asked[token]++
+			return "", context.DeadlineExceeded
+		}),
+		Rec: &logRecorder{},
+	}
+
+	for ; now.Before(epoch.Add(3 * MinAskInterval)); now = now.Add(time.Second) {
+		n.NameStores(context.Background(), s, stores, view, nil)
+	}
+	if asked["AT-RT-a-1"] != 0 || asked["AT-RT-file"] != 1 {
+		t.Fatalf("asked %v in three intervals, want only the unnamed login asked, once", asked)
 	}
 }

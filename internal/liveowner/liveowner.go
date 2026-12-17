@@ -342,7 +342,9 @@ func (n Namer) Name(ctx context.Context, s *store.Store, login cclink.Blob) (sto
 			return store.Account{}, Unresolved
 		}
 		var err error
-		if uuid, err = n.Ask(ctx, token); err != nil || uuid == "" {
+		// Asked about as the login, so a pace takes it under the same key as
+		// a retried adoption of it (Pace.Known): one login, one turn.
+		if uuid, err = n.Ask(askingAbout(ctx, id), token); err != nil || uuid == "" {
 			return store.Account{}, Unresolved
 		}
 	}
