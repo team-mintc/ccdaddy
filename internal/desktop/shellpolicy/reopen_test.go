@@ -9,15 +9,17 @@ import (
 
 // TestReopenDecision walks the reopen policy through what a shell reports:
 // each step is a title change (title), a failed fetch (fail), a fresh URL
-// loaded and finished with title (load) or failing to load (loadfail), or a
-// load the shell did not start for a reopen ending (done), at an offset from
-// t0, and what the policy answers.
+// loaded and finished with title (load) or failing to load (loadfail), or the
+// pieces a load is reported in, one at a time: the fresh URL handed to the
+// view (nav), a top-level load starting (start), and one ending with title
+// (done) or failing (donefail). Each is at an offset from t0, with what the
+// policy answers.
 func TestReopenDecision(t *testing.T) {
 	t0 := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
 	const reopen = webui.ReopenTitle
 	type step struct {
 		at     time.Duration
-		op     string // "title", "fail", "load", "loadfail" or "done"
+		op     string // "title", "fail", "load", "loadfail", "nav", "start", "done" or "donefail"
 		title  string
 		reopen bool          // whether to fetch (fail always does)
 		delay  time.Duration // when it fetches, after how long
@@ -91,6 +93,23 @@ func TestReopenDecision(t *testing.T) {
 			{time.Second, "done", "", false, 0},
 			{2 * time.Second, "title", reopen, true, 0},
 		},
+		// Measured under WebKitGTK, and the cause of a flaky reopen smoke:
+		// the page that asked to be reopened finishes loading after the
+		// fresh URL was handed over, and before that URL's load starts.
+		"the replaced page finishing after the hand-over is not the fresh load": {
+			{0, "title", reopen, true, 0},
+			{time.Millisecond, "nav", "", false, 0},
+			{2 * time.Millisecond, "done", reopen, false, 0},
+			{3 * time.Millisecond, "start", "", false, 0},
+			{4 * time.Millisecond, "donefail", "", true, ReopenBackoffBase},
+		},
+		"a load that starts with no fresh URL handed over is not the fresh load": {
+			{0, "title", reopen, true, 0},
+			{time.Millisecond, "start", "", false, 0},
+			{2 * time.Millisecond, "donefail", "", false, 0},
+			{3 * time.Millisecond, "fail", "", false, ReopenBackoffBase},
+			{4 * time.Millisecond, "load", "ccdad", false, 0},
+		},
 		"a page that lived long enough is a new incident": {
 			{0, "title", reopen, true, 0},
 			{time.Second, "fail", "", false, ReopenBackoffBase},
@@ -112,15 +131,51 @@ func TestReopenDecision(t *testing.T) {
 				if d := r.Failed(); d != s.delay {
 					t.Errorf("%s: step %d Failed() = %v, want %v", name, i, d, s.delay)
 				}
-			case "load", "loadfail", "done":
-				if s.op != "done" {
+			case "nav":
+				r.Navigated()
+			case "start":
+				r.Started()
+			case "load", "loadfail", "done", "donefail":
+				if s.op == "load" || s.op == "loadfail" {
 					r.Navigated()
+					r.Started()
 				}
-				d, ok := r.Completed(s.op == "load", s.title, now)
+				d, ok := r.Completed(s.op == "load" || s.op == "done", s.title, now)
 				if ok != s.reopen || (ok && d != s.delay) {
 					t.Errorf("%s: step %d %s Completed(%q) = (%v, %v), want (%v, %v)", name, i, s.op, s.title, d, ok, s.delay, s.reopen)
 				}
 			}
 		}
 	}
+}
+
+// A shell that ends on a load failure (a --smoke run) asks Pending whether
+// the failure is the window's outcome. It is not while a reopen is under way,
+// from the reopen title to the fresh page loading, the replaced page ending
+// in between included.
+func TestReopenPendingSpansTheWholeReopen(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	var r Reopen
+	check := func(what string, want bool) {
+		t.Helper()
+		if got := r.Pending(); got != want {
+			t.Errorf("after %s: Pending() = %v, want %v", what, got, want)
+		}
+	}
+	check("nothing", false)
+	r.Completed(false, "", t0)
+	check("a load failing outside a reopen", false)
+	r.Title(webui.ReopenTitle, t0)
+	check("the reopen title", true)
+	r.Navigated()
+	check("the hand-over", true)
+	r.Completed(false, "", t0)
+	check("the replaced page failing before the fresh load started", true)
+	r.Started()
+	r.Completed(false, "", t0)
+	check("the fresh load failing", true)
+	r.Navigated()
+	r.Started()
+	r.Completed(true, "ccdad", t0)
+	check("the fresh page loading", false)
 }

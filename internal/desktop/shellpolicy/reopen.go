@@ -23,11 +23,19 @@ const (
 // recover by itself (its session ended, or the daemon restarted on a new
 // port); the shell reports every title change to Title, and on a yes fetches
 // a new URL after the delay it was given. A fetch that fails is reported to
-// Failed; one that succeeds is loaded and reported to Navigated, and the
-// load's outcome to Completed. Only a page that finished loading ends the
-// reopen: a load that fails (the daemon went away again between the fetch
-// and the load) leaves an error page that will never ask to be reopened, so
-// it is retried like a failed fetch.
+// Failed; one that succeeds is handed to the view and reported to Navigated,
+// the start of every top-level load to Started, and the end of every one to
+// Completed. Only a page that finished loading ends the reopen: a load that
+// fails (the daemon went away again between the fetch and the load) leaves an
+// error page that will never ask to be reopened, so it is retried like a
+// failed fetch.
+//
+// The fresh load is the first one to start after Navigated, not merely the
+// next one to end. The page it replaces can finish after the shell handed the
+// view the fresh URL (measured under WebKitGTK: the old page's end arrives
+// between the two, before the fresh load starts), and that end, read as the
+// fresh load's, would end the reopen with the page that asked for it still
+// asking, and leave the fresh load's own failure unheard.
 //
 // One change to the reopen title is one reopen: the title staying there, or
 // being reported again while a reopen is under way, starts nothing more. The
@@ -36,6 +44,7 @@ const (
 type Reopen struct {
 	reopenTitle bool      // the last title reported was webui.ReopenTitle
 	pending     bool      // a reopen is scheduled, or its fetch or load is running
+	navigating  bool      // the view has the fresh URL; its load has not started
 	loading     bool      // the fresh URL is loading; Completed ends it
 	attempts    int       // reopens since the page last lived ReopenStableAfter
 	healthy     time.Time // when the current page was loaded, or last left webui.ReopenTitle
@@ -65,20 +74,33 @@ func (r *Reopen) Title(title string, now time.Time) (time.Duration, bool) {
 // backoff's pace.
 func (r *Reopen) Failed() time.Duration {
 	r.pending = true
+	r.navigating = false
 	r.loading = false
 	return r.next()
 }
 
-// Navigated reports that the shell started loading the URL it fetched. The
-// reopen stays under way until Completed hears how that load ended.
+// Navigated reports that the shell handed the view the URL it fetched. A
+// shell that could not hand it over reports Failed instead. The reopen stays
+// under way until Completed hears how the load Started next ended.
 func (r *Reopen) Navigated() {
-	r.loading = r.pending
+	r.navigating = r.pending
+	r.loading = false
+}
+
+// Started reports that a top-level load started. The first one after
+// Navigated is the fresh URL's; outside a reopen it does nothing.
+func (r *Reopen) Started() {
+	if r.navigating {
+		r.navigating = false
+		r.loading = true
+	}
 }
 
 // Completed reports that a top-level load ended, whether it succeeded, and
 // the document's title at that moment. A load that was cancelled because
 // another one replaced it is not reported: the replacement is the one that
-// counts. Outside a reopen it does nothing.
+// counts. Outside a reopen, and before the fresh load has Started, it does
+// nothing.
 //
 // A load that failed answers (delay, true) like Failed. A page that loaded
 // ends the reopen, and its life is counted from now; its title is heard
@@ -97,6 +119,13 @@ func (r *Reopen) Completed(ok bool, title string, now time.Time) (time.Duration,
 	r.reopenTitle = false
 	r.healthy = now
 	return r.Title(title, now)
+}
+
+// Pending is whether a reopen is under way: scheduled, fetching, or loading
+// the fresh URL. A load that fails meanwhile is not the window's outcome;
+// the reopen's is.
+func (r *Reopen) Pending() bool {
+	return r.pending
 }
 
 // next is the delay for the next attempt, and counts it.

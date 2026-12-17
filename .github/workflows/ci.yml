@@ -97,10 +97,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  # Never on main. A superseded run is a run that ends `cancelled`, and the
-  # release gate reads a cancelled run as "this commit was never green" — so
-  # cancelling main's runs would make every commit but the tip untaggable.
+  # On main, one group per commit. A group holds one running run and ONE
+  # pending run, and a run that queues behind a pending one cancels it
+  # whatever cancel-in-progress says, so pushes to main in quick succession
+  # left the commits between them with a `cancelled` run and no green one —
+  # which the release gate reads as "never green" — and a failed job's re-run,
+  # pending behind another commit's run, was cancelled the same way. With the
+  # commit in the group no run on main ever waits behind, or replaces,
+  # another commit's.
+  # Every other ref keeps one group, so a branch's newer push still
+  # supersedes the run before it.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  # Never on main, for the same reason: a cancelled run is not a green one.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # One place, because the alternative is remembering it per step: without an

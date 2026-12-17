@@ -629,7 +629,9 @@ func (a *app) configure() error {
 }
 
 // navigationStarting applies shellpolicy.Navigation to every top-level
-// navigation.
+// navigation, and tells the reopen policy about each one it lets start: the
+// first after a reopen's Navigate is the fresh load, and a completion that
+// arrives before it belongs to the page being replaced.
 func (a *app) navigationStarting(_ uintptr, args *comObject) {
 	uri, err := args.getString(slotNavArgsGetURI)
 	if err != nil {
@@ -639,7 +641,9 @@ func (a *app) navigationStarting(_ uintptr, args *comObject) {
 	if nav := shellpolicy.Navigation(a.origin, uri, false, args.getBool(slotNavArgsGetIsUserInitiated)); nav != shellpolicy.NavAllow {
 		_ = args.putBool(slotNavArgsPutCancel, true)
 		a.external(nav, uri)
+		return
 	}
+	a.reopen.Started()
 }
 
 // newWindowRequested never lets the page open a second WebView2 window; the
@@ -739,30 +743,31 @@ func (a *app) reopenWith(r reopenResult) {
 	if err == nil {
 		origin, err = shellpolicy.CheckAppURL(r.url)
 	}
+	if err == nil {
+		err = a.navigateFresh(origin)
+	}
 	if err != nil {
 		d := a.reopen.Failed()
 		reopenFailed(d, err)
 		a.scheduleReopen(d)
-		return
 	}
-	// The policy reads a.origin for every navigation, so the new origin is
-	// in place before the load asks about it. A control that is being
-	// created again after a process failure loads a.origin once it is
-	// ready, and its load completes the reopen.
+}
+
+// navigateFresh hands the control a fetched URL. The policy reads a.origin
+// for every navigation, so the new origin is in place before the load asks
+// about it. A control that is being created again after a process failure
+// loads a.origin once it is ready, and its load completes the reopen.
+func (a *app) navigateFresh(origin *url.URL) error {
 	a.origin = origin
 	a.reopen.Navigated()
 	if a.webview == nil {
-		return
+		return nil
 	}
 	target, err := windows.UTF16PtrFromString(origin.String())
-	if err == nil {
-		err = a.webview.call(slotWVNavigate, uintptr(unsafe.Pointer(target)))
-	}
 	if err != nil {
-		d, _ := a.reopen.Completed(false, "", time.Now())
-		reopenFailed(d, err)
-		a.scheduleReopen(d)
+		return err
 	}
+	return a.webview.call(slotWVNavigate, uintptr(unsafe.Pointer(target)))
 }
 
 // reopenFailed says on stderr why a reopen will be tried again. No error

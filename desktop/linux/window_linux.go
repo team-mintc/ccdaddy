@@ -21,6 +21,7 @@ extern void goMonitor(int x, int y, int w, int h);
 extern void goTitle(char *title);
 extern void goReopenStart(void);
 extern void goReopenDone(void);
+extern void goLoadStarted(void);
 extern int goLoadCompleted(int ok, char *title);
 
 static GtkWidget *ccdad_win;
@@ -71,19 +72,25 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, gchar *uri,
 		g_error_matches(err, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE))) {
 		return FALSE;
 	}
-	// A fresh URL that failed during a reopen is fetched again, and a --smoke
-	// run waits for that rather than failing on the first try.
+	// A load that fails while a reopen is under way does not end a --smoke
+	// run: a fresh URL that failed is fetched again, and a load that ends
+	// before the fresh one starts is the page being replaced. The run waits
+	// for the reopen's own outcome rather than failing on the first try.
 	if (!goLoadCompleted(0, "") && GPOINTER_TO_INT(smoke)) {
 		ccdad_finish(0, NULL, err ? err->message : "load failed");
 	}
 	return FALSE;
 }
 
-// Every top-level load's end goes to Go for the reopen policy, which counts a
-// reopen as done only once the fresh page has loaded.
+// Every top-level load's start and end go to Go for the reopen policy, which
+// counts a reopen as done only once the fresh page has loaded. The start is
+// what tells the fresh load from the page it replaces: measured, that page's
+// FINISHED can arrive after webkit_web_view_load_uri, before the fresh
+// load's STARTED.
 static void on_load_changed(WebKitWebView *v, WebKitLoadEvent ev, gpointer unused) {
 	if (ev == WEBKIT_LOAD_STARTED) {
 		ccdad_load_failed = FALSE;
+		goLoadStarted();
 	} else if (ev == WEBKIT_LOAD_FINISHED) {
 		if (!ccdad_load_failed) {
 			const gchar *t = webkit_web_view_get_title(v);
@@ -407,23 +414,26 @@ func goReopenDone() {
 	C.ccdad_load(curl)
 }
 
+//export goLoadStarted
+func goLoadStarted() {
+	reopen.Started()
+}
+
 // goLoadCompleted hears how a top-level load ended: a fresh URL that loaded
 // ends a reopen, and one that failed (the daemon went away again) is fetched
 // again, since the error page in its place will never ask to be reopened. It
-// answers whether a reopen was scheduled.
+// answers whether a reopen is under way once the load has been heard.
 //
 //export goLoadCompleted
 func goLoadCompleted(ok C.int, title *C.char) C.int {
-	d, again := reopen.Completed(ok != 0, C.GoString(title), time.Now())
-	if !again {
-		return 0
+	if d, again := reopen.Completed(ok != 0, C.GoString(title), time.Now()); again {
+		if ok == 0 {
+			reopenRetry(d, errors.New("the fresh page did not load"))
+		} else {
+			scheduleReopen(d)
+		}
 	}
-	if ok == 0 {
-		reopenRetry(d, errors.New("the fresh page did not load"))
-	} else {
-		scheduleReopen(d)
-	}
-	return 1
+	return b2i(reopen.Pending())
 }
 
 // reopenRetry says why a reopen will be tried again and schedules it. No
