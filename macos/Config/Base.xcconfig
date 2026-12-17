@@ -1,0 +1,27 @@
+// Settings every target and configuration shares. The identifiers below are
+// placeholders that build and run locally; macos/Local.xcconfig, which is
+// never committed, replaces them with the maintainer's own.
+
+CCDAD_BUNDLE_PREFIX = local.ccdad.dev
+CCDAD_APP_GROUP =
+DEVELOPMENT_TEAM =
+
+MACOSX_DEPLOYMENT_TARGET = 14.0
+SDKROOT = macosx
+SWIFT_VERSION = 5.0
+MARKETING_VERSION = 0.0.0
+CURRENT_PROJECT_VERSION = 1
+
+// The tree builds an ad-hoc signed app. Signing with a Developer ID and
+// notarizing happen outside the tree, after build.sh, on the maintainer's Mac.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+ENABLE_HARDENED_RUNTIME = YES
+CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO
+
+// build.sh adds ccdad to the finished app and signs it again, which a debug
+// build split into a stub and a .debug.dylib does not survive (the re-signed
+// stub refuses to load the dylib). One binary in every configuration.
+ENABLE_DEBUG_DYLIB = NO
+
+#include? "../Local.xcconfig"

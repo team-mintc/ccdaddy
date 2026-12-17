@@ -1,0 +1,8 @@
+# The maintainer's identifiers: team, bundle-id prefix, App Group. Copy
+# Local.xcconfig.example and fill it in; it never lands in this public tree.
+/Local.xcconfig
+# build.sh's intermediate products and SwiftPM's.
+/build/
+/CcdadKit/.build/
+/CcdadKit/.swiftpm/
+xcuserdata/

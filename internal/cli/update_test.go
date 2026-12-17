@@ -422,6 +422,20 @@ func TestUpdatePreflightRefusalsTouchNoNetwork(t *testing.T) {
 		reason: "no-pinned-key",
 		human:  "This ccdad was built with no release key, so it cannot verify an update.",
 	}, {
+		// The copy inside Ccdad.app. Its row asks for a release key to be
+		// present and a released version to be running, so it is the app
+		// stamp alone that refuses: without the check the run would go on to
+		// the origin and this row would see a request.
+		name: "the copy inside Ccdad.app",
+		arrange: func(t *testing.T, _ string) {
+			saved := buildinfo.InstallMethod
+			t.Cleanup(func() { buildinfo.InstallMethod = saved })
+			buildinfo.InstallMethod = buildinfo.InstallAppBundle
+		},
+		want:   ExitBlocked,
+		reason: "app-bundle",
+		human:  "Update the app instead",
+	}, {
 		name:    "a dev build",
 		arrange: func(t *testing.T, _ string) { stubVersion(t, "dev") },
 		want:    ExitBlocked,

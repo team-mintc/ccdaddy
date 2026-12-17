@@ -115,7 +115,8 @@ func newUpdateCmd() *cobra.Command {
 			"the binary, so its answer about writability is the real one.\n\n" +
 			"A Homebrew or Scoop install is refused rather than replaced: that binary belongs\n" +
 			"to the package manager, and replacing it in place leaves the manager believing\n" +
-			"something else is installed.\n\n" +
+			"something else is installed. So is the copy inside Ccdad.app on macOS: the\n" +
+			"app's signature covers it, and the app is updated as a whole.\n\n" +
 			"The architecture is always the one this binary was built for, so an amd64 build\n" +
 			"under Rosetta or Windows-on-ARM stays on amd64. Re-run the installer to move.",
 		Args:          usageArgs(cobra.NoArgs),
@@ -269,6 +270,19 @@ func runUpdate(cmd *cobra.Command, opts updateOptions) error {
 	stageDir := filepath.Dir(target)
 	rep.hasPaths, rep.target, rep.invokedDir = true, target, invokedDir
 	rep.onPath = onPathList(os.Getenv("PATH"), invokedDir, livePathRules)
+
+	// Step 1b. The copy inside Ccdad.app is sealed by the app's code
+	// signature. Renaming a new binary over it would break that signature and
+	// leave an app Gatekeeper refuses to open, and it would split the update
+	// path in two: the app would go on believing it ships the version it was
+	// built with. The app is updated as a whole, so this copy never replaces
+	// itself. It comes before the key check because no key could make the
+	// replacement right.
+	if buildinfo.AppBundle() {
+		return rep.emit(cmd, opts.asJSON, updateReasonCode("app-bundle"), "app-bundle",
+			fmt.Sprintf("This ccdad is the copy inside Ccdad.app (%s), and the app's signature covers it. "+
+				"Update the app instead: replacing this file would leave an app macOS refuses to open.", target))
+	}
 
 	// Step 2. An empty trust root refuses to self-update: fail closed. This
 	// asks the seam rather than relsign.Enforced(), which answers the same
@@ -721,7 +735,7 @@ func updateReasonCode(reason string) ExitCode {
 	switch reason {
 	case "already-current":
 		return ExitNothingToDo
-	case "no-pinned-key", "dev-build", "package-manager", "not-writable", "rollback",
+	case "no-pinned-key", "dev-build", "app-bundle", "package-manager", "not-writable", "rollback",
 		"unsigned-release", "signature", "key-id", "wrong-release", "algorithm",
 		"malformed", "shape", "not-listed", "size", "checksum", "smoke":
 		return ExitBlocked

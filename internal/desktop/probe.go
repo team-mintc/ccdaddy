@@ -118,3 +118,25 @@ func dialAndClose(network, address string) error {
 	}
 	return c.Close()
 }
+
+// Audit session flags, from <bsm/audit_session.h>. The kernel keeps them on
+// the audit session every process belongs to, and a child inherits its
+// parent's session, so they describe where a process was started rather than
+// who it runs as.
+const (
+	auSessionFlagHasGraphicAccess = 0x0010
+	auSessionFlagIsRemote         = 0x1000
+)
+
+// graphicalSession reports whether audit session flags describe a session
+// with access to the window server that did not come in over the network.
+//
+// This is the question the console owner cannot answer. A process the user
+// starts in their Aqua login session inherits a session with graphic access.
+// A LaunchDaemon that runs as that user, a background launchd agent, and a
+// shell `sudo -u` opened from either run in sessions that have none, yet the
+// user still owns /dev/console while they are logged in at the screen.
+// sshd marks the sessions it creates remote.
+func graphicalSession(flags uint64) bool {
+	return flags&auSessionFlagHasGraphicAccess != 0 && flags&auSessionFlagIsRemote == 0
+}

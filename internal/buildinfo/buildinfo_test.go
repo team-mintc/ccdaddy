@@ -44,3 +44,25 @@ func TestStringWithoutAStampedCommit(t *testing.T) {
 		t.Fatalf("revision %q, want between one and twelve characters", rev)
 	}
 }
+
+// AppBundle answers yes for exactly the stamp macos/build.sh writes, and for
+// nothing else: an unstamped binary is the ordinary install.
+func TestAppBundleIsExactlyTheStampedMethod(t *testing.T) {
+	saved := InstallMethod
+	t.Cleanup(func() { InstallMethod = saved })
+
+	for _, c := range []struct {
+		method string
+		want   bool
+	}{
+		{"", false},
+		{InstallAppBundle, true},
+		{"app-bundle ", false},
+		{"homebrew", false},
+	} {
+		InstallMethod = c.method
+		if got := AppBundle(); got != c.want {
+			t.Errorf("InstallMethod=%q: AppBundle() = %v, want %v", c.method, got, c.want)
+		}
+	}
+}

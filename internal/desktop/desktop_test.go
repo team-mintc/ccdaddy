@@ -24,15 +24,16 @@ func TestDetectDecidesEachPlatformByItsOwnRule(t *testing.T) {
 		{"linux bus without a display", Input{OS: "linux", SessionBus: true}, false, "neither WAYLAND_DISPLAY nor DISPLAY"},
 		{"linux headless server", Input{OS: "linux"}, false, "neither WAYLAND_DISPLAY nor DISPLAY"},
 		{"linux ssh with x11 forwarding", Input{OS: "linux", X11Display: "localhost:10.0", SessionBus: true, SSH: true}, false, "SSH"},
-		{"darwin console user", Input{OS: "darwin", ConsoleUser: true}, true, "owns the console"},
-		{"darwin someone else at the console", Input{OS: "darwin"}, false, "not this user's"},
-		{"darwin ssh while logged in at the console", Input{OS: "darwin", ConsoleUser: true, SSH: true}, false, "SSH"},
+		{"darwin console user in the graphical session", Input{OS: "darwin", ConsoleUser: true, GraphicSession: true}, true, "owns the console"},
+		{"darwin someone else at the console", Input{OS: "darwin", GraphicSession: true}, false, "not this user's"},
+		{"darwin same-user launchd daemon", Input{OS: "darwin", ConsoleUser: true}, false, "not in a graphical login session"},
+		{"darwin ssh while logged in at the console", Input{OS: "darwin", ConsoleUser: true, GraphicSession: true, SSH: true}, false, "SSH"},
 		{"windows interactive session", Input{OS: "windows", SessionID: 1, VisibleStation: true}, true, "session 1"},
 		{"windows session 0", Input{OS: "windows", SessionID: 0, VisibleStation: true}, false, "session 0"},
 		{"windows invisible window station", Input{OS: "windows", SessionID: 1}, false, "window station"},
 		{"windows service", Input{OS: "windows", SessionID: 1, VisibleStation: true, Service: true}, false, "service"},
 		{"windows ssh", Input{OS: "windows", SessionID: 2, VisibleStation: true, SSH: true}, false, "SSH"},
-		{"probe failure", Input{OS: "darwin", ConsoleUser: true, Err: errors.New("stat failed")}, false, "stat failed"},
+		{"probe failure", Input{OS: "darwin", ConsoleUser: true, GraphicSession: true, Err: errors.New("stat failed")}, false, "stat failed"},
 		{"unsupported os", Input{OS: "plan9", X11Display: ":0", SessionBus: true}, false, "plan9"},
 	}
 	for _, tt := range tests {
@@ -51,7 +52,7 @@ func TestDetectDecidesEachPlatformByItsOwnRule(t *testing.T) {
 // The environment outranks the config file, the config file outranks
 // detection, and `auto` at either level hands the question down to detection.
 func TestEnabledPrecedenceIsEnvThenConfigThenDetection(t *testing.T) {
-	desktopHere := Input{OS: "darwin", ConsoleUser: true}
+	desktopHere := Input{OS: "darwin", ConsoleUser: true, GraphicSession: true}
 	headless := Input{OS: "linux"}
 	tests := []struct {
 		name       string
@@ -188,5 +189,31 @@ func TestSSHSessionReadsBothVariables(t *testing.T) {
 func TestProbeDescribesThisOS(t *testing.T) {
 	if got := Probe().OS; got != runtime.GOOS {
 		t.Errorf("Probe().OS = %q, want %q", got, runtime.GOOS)
+	}
+}
+
+// The flags measured on a real Mac (2026-12): 0x2030 from a Terminal in the
+// Aqua login (graphic access, a tty, console access), 0x0 from a launchd job
+// bootstrapped into the user's Background domain. The remote bit is what sshd
+// sets on the sessions it creates.
+func TestGraphicalSessionNeedsGraphicAccessAndNotRemote(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags uint64
+		want  bool
+	}{
+		{"aqua terminal, measured", 0x2030, true},
+		{"graphic access alone", auSessionFlagHasGraphicAccess, true},
+		{"background launchd job, measured", 0x0, false},
+		{"tty and console access but no graphic access", 0x2020, false},
+		{"remote session with graphic access", auSessionFlagHasGraphicAccess | auSessionFlagIsRemote, false},
+		{"remote session", auSessionFlagIsRemote | 0x0020, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := graphicalSession(tt.flags); got != tt.want {
+				t.Errorf("graphicalSession(%#x) = %v, want %v", tt.flags, got, tt.want)
+			}
+		})
 	}
 }

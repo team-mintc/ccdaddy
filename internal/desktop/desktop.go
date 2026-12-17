@@ -69,6 +69,10 @@ type Input struct {
 	// ConsoleUser reports that the macOS console (the logged-in Aqua session)
 	// belongs to the user running this process.
 	ConsoleUser bool
+	// GraphicSession reports that this process runs in a macOS audit session
+	// with access to the window server, rather than in a launchd daemon's,
+	// a background agent's or an SSH login's. See graphicalSession.
+	GraphicSession bool
 
 	// SSH reports that the process runs inside an SSH session. See SSHSession.
 	SSH bool
@@ -119,10 +123,15 @@ func Detect(in Input) (bool, string) {
 		if in.SSH {
 			return false, "running inside an SSH session"
 		}
+		// Before the console owner, because the console owner is the
+		// question a same-user LaunchDaemon answers yes to.
+		if !in.GraphicSession {
+			return false, "this process is not in a graphical login session (a launchd daemon, a background agent or a shell started from one)"
+		}
 		if !in.ConsoleUser {
 			return false, "the console is not this user's login session"
 		}
-		return true, "this user owns the console login session"
+		return true, "this user owns the console login session, and this process runs in it"
 	case "windows":
 		if in.SSH {
 			return false, "running inside an SSH session"

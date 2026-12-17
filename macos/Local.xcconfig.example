@@ -1,0 +1,14 @@
+// Copy to macos/Local.xcconfig (gitignored) and fill in. Without it the app
+// still builds and runs locally under placeholder identifiers, ad-hoc signed;
+// the widget then has no App Group to read from.
+
+// The Apple Developer team that signs the app.
+DEVELOPMENT_TEAM = YOURTEAMID
+
+// Reverse-DNS prefix. The app is $(CCDAD_BUNDLE_PREFIX).ccdad and the widget
+// $(CCDAD_BUNDLE_PREFIX).ccdad.widget.
+CCDAD_BUNDLE_PREFIX = com.example
+
+// The App Group the app and the widget share. Outside the Mac App Store it
+// must start with the team id.
+CCDAD_APP_GROUP = YOURTEAMID.com.example.ccdad
