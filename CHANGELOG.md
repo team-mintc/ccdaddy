@@ -26,8 +26,26 @@ must reference accounts by `uuid` or `alias`.
   session. The new `desktop.mode` key (`auto`, `on` or `off`, default `auto`)
   and the `CCDAD_DESKTOP` environment variable, which outranks it, override
   the detection. `ccdad doctor` gains a `desktop` row with the verdict and its
-  reason; it is `ok` or `skipped`, never a failure. Nothing uses the verdict
-  yet: no window, tray icon or listening port is added in this release.
+  reason; it is `ok` or `skipped`, never a failure. No window or tray icon
+  uses the verdict yet. The daemon uses it to decide whether to serve the
+  local API below.
+- **A read-only local API for desktop surfaces.** A daemon started in a
+  desktop session listens on `127.0.0.1` on a random port and writes the port,
+  a random 256-bit bearer token and its pid to `~/.ccdad/api.json` (mode
+  `0600`, replaced atomically, removed on a clean shutdown). `GET /v1/view`
+  serves the document `ccdad status --json` prints, and the notices printed
+  beside it, from the same computation the dashboard and the MCP `status` tool
+  use. `GET /v1/events` streams `tick`, `switch` and `warn` server-sent
+  events, with heartbeat comments. `GET /v1/health?nonce=` answers with an
+  HMAC of the nonce keyed by the token, so a client can tell whether a
+  recorded `api.json` is live; neither the recorded pid nor a 200 from the
+  recorded port counts; the probe carries no token. Other requests need the
+  bearer token. Every request needs a `Host` of
+  `127.0.0.1:<port>` or `localhost:<port>`, and no `Origin` header. The API
+  sends no CORS headers and has no write endpoints. An unreadable config file
+  keeps it off unless `CCDAD_DESKTOP` turns it on. A headless daemon opens no
+  port and writes no file. `ccdad doctor` gains an informational `local-api`
+  row, and its `permissions` row checks `api.json`.
 
 ### Changed
 

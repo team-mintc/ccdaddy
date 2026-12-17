@@ -11,6 +11,7 @@
 package atomicfile
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -155,6 +156,18 @@ func ReadFile(path string) ([]byte, error) {
 		return err
 	})
 	return raw, err
+}
+
+// Remove deletes a file WriteFile replaced, retried per winerr.Retryable for
+// the reason ReadFile is: on Windows a reader that has the file open at that
+// moment -- a client reading it, the search indexer -- makes a single delete
+// fail with a sharing violation. A file that is already gone is success.
+func Remove(path string) error {
+	err := retrying(func() error { return os.Remove(path) })
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 // retrying runs op until it succeeds, fails with an error retryable does not

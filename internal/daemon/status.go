@@ -449,7 +449,7 @@ func SweepStatusTemps() error {
 		return err
 	}
 	var errs []error
-	for _, name := range []string{StatusFileName, history.FileName} {
+	for _, name := range []string{StatusFileName, history.FileName, APIFileName} {
 		// The glob is DERIVED from the writer's own pattern rather than
 		// spelled again here. It was a second literal once, under a comment
 		// asserting it matched WriteFileAtomic's — and nothing executed that

@@ -756,6 +756,33 @@ Automatic glyph selection uses ASCII on incompatible Windows consoles and under
 `RUNEWIDTH_EASTASIAN`. ccdad does not change the console code page. Use
 `ccdad config set tui.glyphs ascii` if characters do not align or display correctly.
 
+### Desktop session and the local API
+
+When the daemon starts in a desktop session (`desktop.mode`, `CCDAD_DESKTOP`,
+or detection says so), it also serves a read-only local API for desktop
+surfaces. It listens on `127.0.0.1` on a random port and writes the port, a
+random bearer token and its pid to `~/.ccdad/api.json` (mode `0600`; on
+Windows the file inherits the store directory's access list, as the stored
+credentials do), which it removes when it stops. A headless daemon opens no
+port and writes no file.
+
+| Endpoint | Answer |
+|---|---|
+| `GET /v1/health?nonce=<hex>` | `pid`, and `proof`: hex HMAC-SHA256 of the nonce keyed by the token |
+| `GET /v1/view` | `status`, the document `ccdad status --json` prints, and `notices`, the sentences it prints beside it |
+| `GET /v1/events` | Server-sent events: `tick` when the daemon's state changes, `switch`, `warn` when its tick loop starts failing |
+
+Every request except `/v1/health` needs `Authorization: Bearer <token>`, and
+every request needs a `Host` of
+`127.0.0.1:<port>` or `localhost:<port>`. Requests that carry an `Origin`
+header are refused, so a web page cannot read the API. A daemon that did not
+shut down cleanly leaves a stale `api.json`. Its pid may belong to another
+process by now, and another program may hold its port, so a client should
+trust the file only after `/v1/health` returns the right proof for a fresh
+nonce. Send that probe without the token, so whatever holds the port never
+sees it. `ccdad doctor`'s `local-api` row runs that check and reports the
+result. The row is never a failure.
+
 ### Environment
 
 | Variable | Purpose |

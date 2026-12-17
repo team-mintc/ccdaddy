@@ -534,7 +534,7 @@ func TestDoctorHumanOutputNamesEveryCheck(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit %d, want 0\n%s", code, stdout)
 	}
-	for _, name := range []string{"store", "path", "permissions", "locks", "pidfile", "status-file", "usage-cache", "history", "engine-state", "config", "update-check", "desktop", "sessions", "profiles", "primary-accounts", "credential-files", "codex-relogin", "codex-proxy", "codex-shim", "credential-home", "claude-version", "claude-code", "credential-keys", "keychain", "spent-logins", "environment", "api-key", "oauth-source"} {
+	for _, name := range []string{"store", "path", "permissions", "locks", "pidfile", "status-file", "usage-cache", "history", "engine-state", "config", "update-check", "desktop", "local-api", "sessions", "profiles", "primary-accounts", "credential-files", "codex-relogin", "codex-proxy", "codex-shim", "credential-home", "claude-version", "claude-code", "credential-keys", "keychain", "spent-logins", "environment", "api-key", "oauth-source"} {
 		if !strings.Contains(stdout, name) {
 			t.Errorf("the human report does not mention the %s check:\n%s", name, stdout)
 		}
@@ -2810,7 +2810,7 @@ func TestTheDesktopRowInAutoModeFollowsDetection(t *testing.T) {
 		{desktop.Input{OS: "darwin", Err: errors.New("stat /dev/console: permission denied")}, levelSkipped},
 	} {
 		in := tt.in
-		c := checkDesktop(config.Defaults(), func(string) string { return "" }, func() desktop.Input { return in })
+		c := checkDesktop(desktop.Enabled(config.Defaults().DesktopMode, func(string) string { return "" }, func() desktop.Input { return in }))
 		if c.Level != tt.want {
 			t.Errorf("checkDesktop(%+v) = %s, want %s", in, c.Level, tt.want)
 		}

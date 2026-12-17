@@ -30,6 +30,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/desktop"
 	"github.com/team-mintc/ccdaddy/internal/history"
 	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/localapi"
 	"github.com/team-mintc/ccdaddy/internal/provider"
 	"github.com/team-mintc/ccdaddy/internal/release"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -254,6 +255,9 @@ func runChecks() []check {
 	if settingsErr != nil {
 		effective = config.Defaults()
 	}
+	// Asked ONCE, for the two rows that report it. In auto mode the answer
+	// probes the session, and two probes could disagree within one report.
+	desktopOn, desktopReason := desktop.Enabled(effective.DesktopMode, os.Getenv, desktop.Probe)
 
 	return []check{
 		storeCheck,
@@ -269,7 +273,8 @@ func runChecks() []check {
 		checkConfig(storeUsable, settings, settingsErr),
 		checkManual(storeUsable, settings, settingsErr),
 		checkUpdateCheck(report, effective),
-		checkDesktop(effective, os.Getenv, desktop.Probe),
+		checkDesktop(desktopOn, desktopReason),
+		checkLocalAPI(desktopOn, desktopReason),
 		checkSessions(root, storeUsable),
 		accountsCheck,
 		checkProfiles(root, storeUsable, accountsUsable),
@@ -404,6 +409,8 @@ func checkPermissions(root string, usable bool) check {
 	// rather than passing while checking nothing.
 	files, _ := filepath.Glob(filepath.Join(store.CredentialsDirAt(root), "*"))
 	files = append(files, store.AccountsFileAt(root))
+	// The local API's bearer token, when a desktop daemon has published one.
+	files = append(files, filepath.Join(root, localapi.FileName))
 	for _, path := range files {
 		info, err := os.Stat(path)
 		if err != nil || info.IsDir() {
@@ -812,11 +819,10 @@ func checkUpdateCheck(report daemon.Report, settings config.Config) check {
 // It is informational and never warn or fail: a headless machine is the
 // ordinary home of ccdad, and a server without a display is not something to
 // fix. Off is skipped, the call checkManual makes for a mode that is not in
-// force; on is ok. It reads the environment and the effective config and, in
-// auto mode only, probes the session -- a stat or a connect-and-close, which
-// creates nothing.
-func checkDesktop(settings config.Config, getenv func(string) string, probe func() desktop.Input) check {
-	on, reason := desktop.Enabled(settings.DesktopMode, getenv, probe)
+// force; on is ok. The verdict is desktop.Enabled's, asked by the caller from
+// the environment and the effective config -- in auto mode only, that probes
+// the session, a stat or a connect-and-close, which creates nothing.
+func checkDesktop(on bool, reason string) check {
 	if on {
 		return check{"desktop", levelOK, "on: " + reason}
 	}

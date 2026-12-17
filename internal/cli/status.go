@@ -81,9 +81,15 @@ func runStatus(cmd *cobra.Command, asJSON, refresh bool) error {
 	}
 
 	if asJSON {
-		return writeJSON(cmd, statusPayload(snap, probeErr))
+		return writeStatusJSON(cmd, snap, probeErr)
 	}
 	return renderStatus(cmd, snap)
+}
+
+// writeStatusJSON is the --json document, shared with the local API's
+// /v1/view so the two cannot print the same snapshot two ways.
+func writeStatusJSON(cmd *cobra.Command, snap view.Snapshot, probeErr error) error {
+	return writeJSON(cmd, statusPayload(snap, probeErr))
 }
 
 // loadSnapshot is one complete read of the documents a dashboard renders,

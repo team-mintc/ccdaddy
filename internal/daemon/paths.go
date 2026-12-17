@@ -17,6 +17,11 @@
 //	~/.ccdad/status.json   never locked; temp + atomic rename per tick; read
 //	                       freely
 //
+// api.json is the desktop local API's discovery file: port, bearer token and
+// pid, written atomically with mode 0600 by internal/localapi when the daemon
+// runs in a desktop session, and removed when it stops. Its name is spelled
+// here so the layout stays in one place and the temp sweep can reach it.
+//
 // daemon.log is a fourth file the table above does not name. It is never
 // locked and never read by the daemon itself; it exists here so the layout
 // stays in one place, which is what `ccdad doctor` checks for drift against.
@@ -29,7 +34,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
 )
 
-// The four basenames are exported so a reader that needs the NAME and not the
+// The basenames are exported so a reader that needs the NAME and not the
 // path — `ccdad uninstall`, deciding whether a directory is a ccdad store —
 // gets it from the package that owns it without resolving a home directory it
 // does not need.
@@ -38,6 +43,7 @@ const (
 	PIDFileName    = "ccdad.pid"
 	StatusFileName = "status.json"
 	LogFileName    = "daemon.log"
+	APIFileName    = "api.json"
 )
 
 // LockPath is the singleton lock. It is never written and never read; the only

@@ -76,6 +76,18 @@ type Options struct {
 	// processes that are gone; whatever it does, it must be cheap and it must
 	// not fail, because nothing here reads a result from it.
 	Sweep func()
+	// StartLocalAPI binds the local API desktop surfaces read. It is called
+	// after the singleton is held -- so a daemon that lost the race never
+	// overwrites the winner's api.json -- and before the first publish. logf is
+	// the daemon's log.
+	//
+	// It returns nil, nil when the API is off, which is the headless case: the
+	// hook makes the desktop decision and says why in the log. An error is
+	// logged and the daemon runs on without one; see startLocalAPI.
+	//
+	// Nil means no local API, which is what every test that is not about it
+	// gets.
+	StartLocalAPI func(logf func(format string, a ...any)) (LocalAPI, error)
 }
 
 // EngineOptions is the Options the real daemon runs with: the tick loop's
@@ -245,7 +257,9 @@ func (o Options) now() time.Time {
 //  5. write the pidfile;
 //  6. bind the Codex proxy, so the port the first document carries is one
 //     something is listening on;
-//  7. publish a first status, so a `ccdad status` racing the start sees a daemon
+//  7. bind the local API, when the composition root asked for one -- which it
+//     does only in a desktop session;
+//  8. publish a first status, so a `ccdad status` racing the start sees a daemon
 //     rather than nothing.
 //
 // Only ErrClaimed stops the daemon. Every other reason the claim could not be
@@ -382,6 +396,21 @@ func Run(ctx context.Context, o Options) (err error) {
 		}()
 	}
 
+	// After the proxy and before the first publish, so the first document is
+	// one the API is told about. It is served on the run context, so the same
+	// stop that ends everything else ends it.
+	var apiDone chan struct{}
+	api := o.startLocalAPI(log)
+	if api != nil {
+		apiDone = make(chan struct{})
+		go func() {
+			defer close(apiDone)
+			if serr := api.Serve(runCtx); serr != nil {
+				log.Printf("the local API stopped: %v", serr)
+			}
+		}()
+	}
+
 	// Declared before publish and assigned after it, because the two point at
 	// each other: the loop's body publishes, and what it publishes includes the
 	// loop's own health. The nil check is not defensive -- the FIRST publish
@@ -401,7 +430,15 @@ func Run(ctx context.Context, o Options) (err error) {
 			s.TickFailures, s.TickFailingSince, s.LastTickError = h.Consecutive, h.Since, h.LastError
 			s.TickHealthReported = true
 		}
-		_, werr := writer.Write(s, o.now())
+		now := o.now()
+		written, werr := writer.Write(s, now)
+		// Only a document that was actually written is news: the writer skips
+		// one whose content did not change, and an event per second saying
+		// nothing happened would be noise every client has to filter.
+		if werr == nil && written && api != nil {
+			s.GeneratedAt = now
+			api.Published(s)
+		}
 		return werr
 	}
 	if perr := publish(false); perr != nil {
@@ -460,6 +497,11 @@ func Run(ctx context.Context, o Options) (err error) {
 	stop()
 	if proxyDone != nil {
 		<-proxyDone
+	}
+	// The API stops on the same cancel and removes its api.json before Run
+	// returns, so a successor never finds this daemon's file.
+	if apiDone != nil {
+		<-apiDone
 	}
 	o.drain()
 	if perr := publish(true); perr != nil {
