@@ -97,18 +97,19 @@ permissions:
   contents: read
 
 concurrency:
-  # On main, one group per commit. A group holds one running run and ONE
-  # pending run, and a run that queues behind a pending one cancels it
-  # whatever cancel-in-progress says, so pushes to main in quick succession
-  # left the commits between them with a `cancelled` run and no green one —
-  # which the release gate reads as "never green" — and a failed job's re-run,
-  # pending behind another commit's run, was cancelled the same way. With the
-  # commit in the group no run on main ever waits behind, or replaces,
-  # another commit's.
-  # Every other ref keeps one group, so a branch's newer push still
-  # supersedes the run before it.
-  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
-  # Never on main, for the same reason: a cancelled run is not a green one.
+  # One group per ref. A group holds one running run and one pending run, and
+  # a newer push replaces the pending one, so a burst of pushes to main costs
+  # two runs rather than one per commit. The macOS runners are the scarce
+  # resource here: the organisation's plan runs at most five macOS jobs at a
+  # time across every repository, a run takes two, and with a run per commit
+  # the queue outgrew the jobs' timeouts and they were cancelled with no step
+  # run. The commits a burst skips have no run of their own, which is fine:
+  # the release gate is satisfied by tagging the newest commit once its run is
+  # green, never a commit in the middle of a burst.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # Never on main: a running run there finishes, so the newest commit's result
+  # is always on its way. Elsewhere a branch's newer push supersedes the run
+  # before it.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # One place, because the alternative is remembering it per step: without an

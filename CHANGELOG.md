@@ -35,11 +35,6 @@ must reference accounts by `uuid` or `alias`.
   retried only one backoff step later, and a `--smoke` run failed on it. The
   window now counts only a load that started after the hand-over, on Linux
   and on Windows.
-- **Every commit on `main` gets a CI run of its own.** One concurrency group
-  for all of `main` cancelled a commit's waiting run whenever a newer commit
-  was pushed, and a failed job's re-run the same way, leaving commits the
-  release gate could never tag. Branches still supersede their own older
-  runs.
 - **`ccdad doctor` names Claude Code's version again under the app-bundle
   layout.** From 2.1.347 the macOS installer puts the binary in
   `claude/versions/bundles/<version>@<hash>/claude.app/Contents/MacOS/` and

@@ -339,20 +339,17 @@ func TestRequireGreenCIRefusesWithoutACommitOrARepository(t *testing.T) {
 	}
 }
 
-// The gate reads ci.yml's runs per commit, so ci.yml may never leave a commit
-// on main with only a cancelled run. A concurrency group holds one pending
-// run and cancels it for the next one to queue, whatever cancel-in-progress
-// says: one group for all of main cancelled every commit pushed while another
-// waited, and the re-run of a failed job with it. So main's group carries
-// the commit, every other ref's does not (a branch's newer push still
-// supersedes its older run), and nothing on main is cancelled in progress.
-func TestCIWorkflowGivesEveryMainCommitARunOfItsOwn(t *testing.T) {
+// TestCIWorkflowKeepsOneRunPerRef pins ci.yml's concurrency: one group per
+// ref, so a burst of pushes to main costs a running run and one pending run
+// instead of a run per commit (the macOS runners, five at a time across the
+// organisation, are what ran out), and never cancelling a run in progress on
+// main, so the newest commit's result always arrives.
+func TestCIWorkflowKeepsOneRunPerRef(t *testing.T) {
 	yml := workflow(t, "ci.yml")
 	start := strings.Index(yml, "\nconcurrency:\n")
 	if start < 0 {
 		t.Fatal("ci.yml has no top-level concurrency block")
 	}
-	// From the key to the next top-level one.
 	block := yml[start+len("\nconcurrency:\n"):]
 	if end := regexp.MustCompile(`(?m)^[a-z]`).FindStringIndex(block); end != nil {
 		block = block[:end[0]]
@@ -367,14 +364,8 @@ func TestCIWorkflowGivesEveryMainCommitARunOfItsOwn(t *testing.T) {
 			cancel = strings.TrimSpace(v)
 		}
 	}
-	if !strings.Contains(group, "${{ github.ref }}") {
-		t.Errorf("the group is not keyed by the ref, so one branch's push would cancel another's run: %q", group)
-	}
-	if want := "${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}"; !strings.Contains(group, want) {
-		t.Errorf("the group does not carry the commit on main, and only on main: %q\nwant it to contain %q", group, want)
-	}
-	if strings.Count(group, "github.sha") != 1 {
-		t.Errorf("the group names the commit outside main's condition, so a branch's newer push no longer supersedes its older run: %q", group)
+	if want := "ci-${{ github.workflow }}-${{ github.ref }}"; group != want {
+		t.Errorf("group is %q, want %q: keyed by anything finer than the ref, every push to main queues its own run", group, want)
 	}
 	if want := "${{ github.ref != 'refs/heads/main' }}"; cancel != want {
 		t.Errorf("cancel-in-progress is %q, want %q", cancel, want)
