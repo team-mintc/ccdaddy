@@ -25,6 +25,12 @@ must reference accounts by `uuid` or `alias`.
   resolved into a directory named `bundles` and the `claude-version` row
   warned that the version was unreadable. The release is now read from the
   bundle name up to its `@`; the older layout reads as before.
+- **The local API's view computation gives up on a locked keychain.** One
+  that runs out of time, or is stopped with the daemon, no longer leaves a
+  `security` read waiting out its own five-second bound: both keychain reads
+  behind the dashboard model now end with the computation's context, and a
+  snapshot cut short is refused rather than served as a dashboard with no
+  live login (`TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain`).
 
 ## [0.32.0] — 2026-12-17
 

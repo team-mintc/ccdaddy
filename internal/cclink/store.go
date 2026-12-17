@@ -173,7 +173,7 @@ func LoadWithSource() (Blob, CredentialSource, error) {
 // so continuing on the item alone would destroy machine keys at exactly the
 // moment ccdad cannot see what it is destroying.
 func loadLiveUnderLock(livePath string) (LoginStores, error) {
-	item, ok, err := loadFromKeychain(keychainWriteTimeout)
+	item, ok, err := loadFromKeychain(context.Background(), keychainWriteTimeout)
 	if err != nil {
 		return LoginStores{}, err
 	}
@@ -191,8 +191,12 @@ func loadLiveUnderLock(livePath string) (LoginStores, error) {
 // loadFromKeychain is Load's first half: the item's login, and whether there
 // was an item at all. Off macOS there is no such store and the answer is
 // always "no item", which is not a failure.
-func loadFromKeychain(bound time.Duration) (Blob, bool, error) {
-	live, ok, err := loadKeychainCredentialsWithin(context.Background(), bound)
+//
+// ctx ends the read early and bound caps it: the spawn is killed at whichever
+// comes first. A caller with nothing to give up for passes
+// context.Background(), and the bound alone applies.
+func loadFromKeychain(ctx context.Context, bound time.Duration) (Blob, bool, error) {
+	live, ok, err := loadKeychainCredentialsWithin(ctx, bound)
 	if errors.Is(err, ErrKeychainUnsupported) {
 		return nil, false, nil
 	}

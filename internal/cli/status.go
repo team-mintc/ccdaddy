@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -109,7 +110,19 @@ func writeStatusJSON(cmd *cobra.Command, snap view.Snapshot, probeErr error) err
 // human sentence. err is the one failure loadSnapshot cannot render past — an
 // unreadable account store or usage cache — and it is what runStatus returns
 // directly.
+//
+// cmd's context bounds the two keychain reads (the live stores here, and the
+// engine's own in enginePlan), so a caller with a deadline -- the local API's
+// view computation -- is not held past it by a `security` spawn waiting on a
+// locked keychain. A snapshot whose context ended before it was finished is
+// refused with the context's error rather than returned: the reads it cut
+// short would render as "no live login", and a view computed that way would
+// be served as an answer.
 func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Snapshot, probeErr, err error) {
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	s, err := store.Open()
 	if err != nil {
 		return view.Snapshot{}, nil, err
@@ -119,7 +132,7 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	// An unreadable live file costs the active marker and nothing else. Status
 	// is what a user reaches for when something is already wrong. One read of
 	// both stores, which the held-login notices below use as well.
-	stores, storesErr := cclink.ReadLoginStores()
+	stores, storesErr := cclink.ReadLoginStoresContext(ctx)
 	live, _, _ := stores.Live()
 	if storesErr != nil {
 		live = nil
@@ -207,7 +220,7 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	if configNotice != "" {
 		say(configNotice)
 	}
-	plan, decided, planErr := enginePlan(s, now)
+	plan, decided, planErr := enginePlan(ctx, s, now)
 	if planErr != nil {
 		// Said out loud: the Mode line simply disappears otherwise, which reads
 		// as "the engine has nothing to say" rather than "it could not be asked".
@@ -217,6 +230,9 @@ func loadSnapshot(cmd *cobra.Command, now time.Time, refresh bool) (snap view.Sn
 	hasMode := false
 	if decided {
 		mode, hasMode = plan.Result.Mode, true
+	}
+	if cerr := ctx.Err(); cerr != nil {
+		return view.Snapshot{}, probeErr, fmt.Errorf("the dashboard read was abandoned: %w", cerr)
 	}
 
 	// Threshold resolution returns its notices so the full-screen dashboard can
@@ -309,8 +325,8 @@ func hoverOrder(cfg config.Config, plan strategy.Plan) []strategy.Ranked {
 // Mode(0) is "headroom", so a caller that read Mode off a pass that never ran
 // would print a real answer nobody computed. Every caller here needs the bit,
 // which is why it rides with the plan rather than being asked for separately.
-var enginePlan = func(s *store.Store, now time.Time) (strategy.Plan, bool, error) {
-	ev, err := switcher.Evaluate(s, switcher.EvalOptions{Now: now})
+var enginePlan = func(ctx context.Context, s *store.Store, now time.Time) (strategy.Plan, bool, error) {
+	ev, err := switcher.EvaluateContext(ctx, s, switcher.EvalOptions{Now: now})
 	if err != nil {
 		return strategy.Plan{}, false, err
 	}

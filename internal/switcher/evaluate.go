@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -178,6 +179,13 @@ func (o EvalOptions) now() time.Time {
 //
 // It takes no Claude Code lock at all. The swap does; this only decides.
 func Evaluate(s *store.Store, opts EvalOptions) (Evaluation, error) {
+	return EvaluateContext(context.Background(), s, opts)
+}
+
+// EvaluateContext is Evaluate with the keychain read bounded by ctx as well as
+// by the lookup bound (cclink.ReadLoginStoresContext). A read that ctx cut
+// short is an unreadable live store, exactly as one that timed out.
+func EvaluateContext(ctx context.Context, s *store.Store, opts EvalOptions) (Evaluation, error) {
 	var ev Evaluation
 	accounts := s.Accounts()
 	now := opts.now()
@@ -185,7 +193,7 @@ func Evaluate(s *store.Store, opts EvalOptions) (Evaluation, error) {
 	// Both stores, in ONE read: the item is what Live is attributed from, and
 	// reading it a second time for the split check would double the keychain
 	// spawns of every tick and could answer about a different instant.
-	stores, err := cclink.ReadLoginStores()
+	stores, err := cclink.ReadLoginStoresContext(ctx)
 	// Taken whether or not the read succeeded: on a failed one the stores are
 	// the zero value, no evidence, and the daemon's record decides alone.
 	ev.Spent = s.SpentLogins(stores, opts.record())

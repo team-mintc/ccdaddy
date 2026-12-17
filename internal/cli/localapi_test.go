@@ -11,11 +11,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/ccpath"
 	"github.com/team-mintc/ccdaddy/internal/daemon"
 	"github.com/team-mintc/ccdaddy/internal/desktop"
@@ -300,5 +302,60 @@ func TestAnUnreadableConfigKeepsTheLocalAPIOff(t *testing.T) {
 	cancel()
 	if err := api.Serve(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain: the view computation
+// runs under the local API's deadline, and a keychain that never answers -- a
+// locked one on a session nobody is in front of -- must not hold it past that.
+// Both reads loadSnapshot makes, the live stores and the engine's own, are
+// ended by the context rather than by the lookup bound, and a snapshot cut
+// short is refused instead of served as a dashboard with no live login.
+func TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain(t *testing.T) {
+	isolate(t)
+	seedAccount(t, "uuid-a", "work@example.com")
+	writeLiveFile(t, liveLoginJSON("RT-uuid-a", ""))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var mu sync.Mutex
+	reads, inFlight := 0, 0
+	t.Cleanup(cclink.SetSecurityRunnerForTest(func(rctx context.Context, args ...string) (cclink.SecurityAnswer, error) {
+		mu.Lock()
+		reads++
+		inFlight++
+		mu.Unlock()
+		defer func() {
+			mu.Lock()
+			inFlight--
+			mu.Unlock()
+		}()
+		// The request gives up once the first read is waiting.
+		cancel()
+		<-rctx.Done()
+		return cclink.SecurityAnswer{}, rctx.Err()
+	}))
+
+	start := time.Now()
+	_, err := viewDocument(ctx)
+	elapsed := time.Since(start)
+
+	// The lookup bound is five seconds a read; a read that ignored ctx would
+	// wait it out.
+	if elapsed > 2*time.Second {
+		t.Fatalf("viewDocument took %v after its context was cancelled: a keychain read waited for its own bound", elapsed)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("viewDocument = %v, want the context's cancellation: a snapshot cut short was returned as a view", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	// Two: the live stores, and the engine's own. Fewer means the test no
+	// longer reaches one of the reads it is about.
+	if reads != 2 {
+		t.Fatalf("the fake keychain was asked %d times, want 2 (the live stores, then the engine's read)", reads)
+	}
+	if inFlight != 0 {
+		t.Fatalf("%d keychain reads still running after viewDocument returned", inFlight)
 	}
 }

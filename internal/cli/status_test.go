@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"go/ast"
@@ -1050,7 +1051,7 @@ func TestStatusReportsTheThresholdsHoverRankedOn(t *testing.T) {
 
 // stubEnginePlan replaces the engine seam. An evaluation that cannot be made is
 // not something a test can arrange with a store and a cache.
-func stubEnginePlan(t *testing.T, fn func(*store.Store, time.Time) (strategy.Plan, bool, error)) {
+func stubEnginePlan(t *testing.T, fn func(context.Context, *store.Store, time.Time) (strategy.Plan, bool, error)) {
 	t.Helper()
 	saved := enginePlan
 	t.Cleanup(func() { enginePlan = saved })
@@ -1081,7 +1082,7 @@ func TestTheDashboardAsksTheEngineExactlyOnce(t *testing.T) {
 				t.Fatalf("config set hover %s exited %v: %s", hover, code, errOut)
 			}
 			asked := 0
-			stubEnginePlan(t, func(*store.Store, time.Time) (strategy.Plan, bool, error) {
+			stubEnginePlan(t, func(context.Context, *store.Store, time.Time) (strategy.Plan, bool, error) {
 				asked++
 				return strategy.Plan{}, true, nil
 			})
@@ -1106,7 +1107,7 @@ func TestTheUnifiedStatusRunsOneEngineEvaluationWithHoverOff(t *testing.T) {
 	})
 
 	asked := false
-	stubEnginePlan(t, func(*store.Store, time.Time) (strategy.Plan, bool, error) {
+	stubEnginePlan(t, func(context.Context, *store.Store, time.Time) (strategy.Plan, bool, error) {
 		asked = true
 		return strategy.Plan{}, true, nil
 	})
@@ -1131,7 +1132,7 @@ func TestTheDashboardSaysSoWhenTheModeCannotBeRead(t *testing.T) {
 		FetchedAt: statusNow.Add(-time.Minute),
 		Snapshot:  &usage.Snapshot{FiveHour: window(92, statusNow.Add(40*time.Minute))},
 	})
-	stubEnginePlan(t, func(*store.Store, time.Time) (strategy.Plan, bool, error) {
+	stubEnginePlan(t, func(context.Context, *store.Store, time.Time) (strategy.Plan, bool, error) {
 		return strategy.Plan{}, false, errors.New("the engine state could not be read")
 	})
 
@@ -1161,7 +1162,7 @@ func TestTheDashboardSaysSoWhenHoversThresholdsCannotBeRead(t *testing.T) {
 	if code, _, errOut, _ := runRoot(t, "config", "set", "hover", "true"); code != 0 {
 		t.Fatalf("config set hover true exited %v: %s", code, errOut)
 	}
-	stubEnginePlan(t, func(*store.Store, time.Time) (strategy.Plan, bool, error) {
+	stubEnginePlan(t, func(context.Context, *store.Store, time.Time) (strategy.Plan, bool, error) {
 		return strategy.Plan{}, false, errors.New("the account store could not be read")
 	})
 

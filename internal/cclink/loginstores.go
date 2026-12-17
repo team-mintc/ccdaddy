@@ -85,7 +85,18 @@ func (l LoginStores) base() Blob {
 // login: no evidence of anything, which is what store.Account.StoredLoginSpent
 // is to be handed when the read failed.
 func ReadLoginStores() (LoginStores, error) {
-	item, ok, err := loadFromKeychain(keychainReadTimeout)
+	return ReadLoginStoresContext(context.Background())
+}
+
+// ReadLoginStoresContext is ReadLoginStores for a caller that can give up: the
+// item's read ends when ctx does, not only at the lookup bound. The local API's
+// view computation runs under a deadline of its own, and a `security` spawn
+// left waiting on a locked keychain past it would pin the one computation every
+// waiter is queued behind. A read cut short by ctx is handled as one that ran
+// out of time is: the zero value and an error (the context's own on a
+// cancellation, a keychain timeout on a deadline).
+func ReadLoginStoresContext(ctx context.Context) (LoginStores, error) {
+	item, ok, err := loadFromKeychain(ctx, keychainReadTimeout)
 	if err != nil {
 		return LoginStores{}, err
 	}
