@@ -94,9 +94,18 @@ Headless machines and SSH sessions get the binary and nothing more.
   `~/.local/share`, and an autostart entry for `ccdad tray`.
 - **Windows:** the tray is part of `ccdad.exe`; the installer registers
   `ccdad tray` to start at sign-in.
-- **macOS:** the menu-bar app and widget are `Ccdad.app`, published on the
-  releases page as `Ccdad-<version>.dmg`. The installer only points at it. The
-  app carries its own `ccdad`, which shares the same store of accounts.
+- **macOS:** the menu-bar app and widget are `Ccdad.app`, which the installer
+  only points at. Install it with Homebrew, or from `Ccdad-<version>.dmg` on
+  the releases page. The app carries its own `ccdad`, which shares the same
+  store of accounts.
+
+  ```sh
+  brew install --cask team-mintc/tap/ccdad
+  ```
+
+  Recent Homebrew refuses casks from a tap it does not trust; installing the
+  cask by its full name taps `team-mintc/tap` and trusts the cask in one step.
+  The cask's Ccdad.app updates with `brew upgrade`, not `ccdad update`.
 
 `ccdad desktop autostart off` removes the login entry, and `ccdad uninstall`
 removes everything the desktop install added.

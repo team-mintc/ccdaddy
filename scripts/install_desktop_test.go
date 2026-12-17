@@ -192,6 +192,11 @@ func TestInstallShOnAMacDesktopPointsAtTheApp(t *testing.T) {
 	if !strings.Contains(r.out, "Ccdad.app") || !strings.Contains(r.out, "/releases (Ccdad-<version>.dmg)") {
 		t.Errorf("install.sh did not say where Ccdad.app is:\n%s", r.out)
 	}
+	// The full name: Homebrew trusts a cask from an unofficial tap only when
+	// it is installed by its tap's name.
+	if !strings.Contains(r.out, "brew install --cask team-mintc/tap/ccdad") {
+		t.Errorf("install.sh did not name the Homebrew cask:\n%s", r.out)
+	}
 	if slices.ContainsFunc(release.asked(), func(p string) bool { return strings.Contains(p, "desktop") }) {
 		t.Errorf("asked for %v on macOS", release.asked())
 	}

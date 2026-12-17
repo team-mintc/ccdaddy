@@ -59,6 +59,9 @@ func TestRenderCaskPinsTheDmgItIsGiven(t *testing.T) {
 		`url "https://github.com/team-mintc/ccdaddy/releases/download/v#{version}/Ccdad-#{version}.dmg"`,
 		`app "Ccdad.app"`,
 		`binary "#{appdir}/Ccdad.app/Contents/MacOS/ccdad"`,
+		// The plain symbol: `brew style` and current Homebrew deprecate the
+		// ">= :sonoma" string form, and the tap's cask must pass its audit.
+		`depends_on macos: :sonoma`,
 	} {
 		if !strings.Contains(cask, want) {
 			t.Errorf("the cask has no line %q:\n%s", want, cask)

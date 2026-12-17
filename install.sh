@@ -272,7 +272,11 @@ install_linux_desktop() {
 suggest_mac_app() {
 	info ""
 	info "This Mac has a desktop session. The menu-bar app and widget are Ccdad.app,"
-	info "which this installer does not install. Download it from the release:"
+	info "which this installer does not install. Install it with Homebrew:"
+	info ""
+	info "    brew install --cask team-mintc/tap/ccdad"
+	info ""
+	info "or download it from the release:"
 	info ""
 	info "    https://github.com/$REPO_SLUG/releases (Ccdad-<version>.dmg)"
 	info ""

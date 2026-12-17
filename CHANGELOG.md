@@ -16,6 +16,16 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+### Changed
+
+- **Ccdad.app installs with Homebrew.** The cask is in the `team-mintc/tap`
+  tap: `brew install --cask team-mintc/tap/ccdad`. The full name matters:
+  recent Homebrew refuses a cask from a tap it does not trust, and installing
+  by the full name trusts the cask as it taps `team-mintc/tap`.
+  `install.sh` on a Mac desktop and the README name the cask beside the dmg,
+  and `packaging/homebrew/render-cask.sh` describes the tap update each
+  release needs.
+
 ### Fixed
 
 - **`ccdad doctor` names Claude Code's version again under the app-bundle
@@ -31,6 +41,8 @@ must reference accounts by `uuid` or `alias`.
   behind the dashboard model now end with the computation's context, and a
   snapshot cut short is refused rather than served as a dashboard with no
   live login (`TestAViewWhoseContextEndsDoesNotWaitOnALockedKeychain`).
+- **The cask asks for macOS as `depends_on macos: :sonoma`,** the form
+  `brew style` accepts, not the deprecated `">= :sonoma"` string.
 
 ## [0.32.0] — 2026-12-17
 

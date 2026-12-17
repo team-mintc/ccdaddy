@@ -15,7 +15,7 @@ cask "ccdad" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Ccdad.app"
   binary "#{appdir}/Ccdad.app/Contents/MacOS/ccdad"
