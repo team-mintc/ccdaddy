@@ -399,8 +399,9 @@ func TestARefreshThatKeepsTheRefreshTokenKeepsThePairInPlace(t *testing.T) {
 // generation after it: Claude Code holding it again, Claude Code holding a
 // login nobody has named -- which may be its next generation, minted by a
 // session that still had it -- stores that cannot be read, or, with a
-// keychain item, a Claude Code session that started before it was kept and
-// may hold it in memory.
+// keychain item, a Claude Code session that started before it was kept, which
+// may hold it in a home this process does not read or may have refreshed it
+// already.
 func TestAnExpiredKeptLoginIsNotRefreshedWhileSomethingMayHoldIt(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -458,7 +459,7 @@ func TestAnExpiredKeptLoginIsNotRefreshedWhileSomethingMayHoldIt(t *testing.T) {
 }
 
 // With a keychain item and no Claude Code session older than the keep still
-// running, nothing can hold the login in memory, and it is refreshed.
+// running, nothing ccdad cannot see can hold the login, and it is refreshed.
 func TestAnExpiredKeptLoginIsRefreshedOnceNoSessionOlderThanTheKeepRuns(t *testing.T) {
 	s, b := recoveredMachine(t)
 	calls := 0
@@ -687,8 +688,8 @@ func TestAPredecessorWhosePairWasKeptIsDropped(t *testing.T) {
 }
 
 // A login named since one was kept may be its next generation -- minted by a
-// Claude Code session that still had it, which caches the keychain item and
-// refreshes with the token in its memory -- and then the kept login's refresh
+// Claude Code session that read it from a store before the switch wrote over
+// it -- and then the kept login's refresh
 // token is spent. Whose account the naming says is no evidence: whose the
 // kept login is, is what nobody could say. When is: nothing refreshes a login
 // before its five-minute window opens, so a naming before then leaves it

@@ -30,13 +30,18 @@ var listProcesses = func() ([]byte, error) {
 // StartedBefore reports whether a Claude Code process that started before t
 // is still running, as of now.
 //
-// It is what tells whether a session may still hold a login in memory that a
-// switch has since written over. Claude Code caches the macOS keychain item,
-// and on a 401 refreshes with the refresh token it holds in memory rather
-// than reading the store again (tokens.Source.AccessToken has the
-// measurement), so a session that started while a login was live can spend
-// that login's grant hours after it left every store. A process that started
-// after t never read it.
+// It is what tells whether a Claude Code that was running when a login was
+// kept may still be where that login's grant is spent. Not through its
+// memory: a session reads the store again at its refresh window and on a
+// 401, and acts on what it holds then (tokens.Source.AccessToken has the
+// measurement). Through what ccdad cannot read from here: the stores of a
+// Claude Code home other than the one this process reads, which may still
+// hold the login if the switch that kept it wrote over a different home or
+// failed before writing; and a refresh that session already made, whose
+// result was named before the login was kept, so nothing marked the kept
+// one as carried on (liveowner.carryKept). A process that started after t
+// made no refresh before the keep; one in another home could still read a
+// login left there, which this does not see.
 //
 // A process is Claude Code's when its command line names claude in lower
 // case: the native launcher's versions/ path, the npm package's

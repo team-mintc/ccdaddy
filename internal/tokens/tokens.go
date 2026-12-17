@@ -127,20 +127,44 @@ func New() *Source {
 // token endpoint revokes the old ACCESS token with it, so a second spender of
 // a grant a running session holds is a logout rather than a race.
 //
-// Measured on Claude Code 2.1.346-2.1.348, which is what the rule is built on:
-// it refreshes only inside its own five-minute window
-// (cclink.SelfRefreshThreshold), under `.oauth_refresh.lock`, re-reading the
-// store under that lock; it caches the macOS keychain item; and on a 401 it
-// refreshes with the refresh token it holds IN MEMORY, without re-reading any
-// store. So a rotation it did not perform is invisible to it until its next
-// request 401s -- the access token was revoked -- and its refresh then spends
-// a refresh token that is already spent, gets invalid_grant, and blanks the
-// login. Every session on the machine dies with "OAuth session expired and
-// could not be refreshed". That is what ccdad's rotation ahead of Claude Code
-// (f834bc53, the (5m, 30m] band) did three times out of three once the server
-// began revoking. Every Claude Code session, by contrast, reaches the
-// five-minute window at the same moment and re-reads under the same lock, so
-// Claude Code's own rotation is the one every session sees.
+// Measured on Claude Code 2.1.341-2.1.348 against a synthetic token server
+// that revokes as the real one does, which is what the rule is built on: it
+// refreshes ahead of a 401 only inside its own five-minute window
+// (cclink.SelfRefreshThreshold), under `.oauth_refresh.lock`; it caches the
+// macOS keychain item for about thirty seconds, and a write to the
+// credentials file ends that cache at once. At its window, and on a 401, it
+// reads the store again past the cache and acts on what the store holds NOW:
+// another login whose access token is good is adopted, spending nothing; no
+// login at all is "Not logged in"; and the login it was using is refreshed
+// with the refresh token that store holds. So the one rotation that kills a
+// session is one the store does not show yet. ccdad's rotation ahead of
+// Claude Code (f834bc53, the (5m, 30m] band) spent the grant and wrote the
+// new pair over both stores afterwards; a session whose request 401'd in
+// between -- the access token was revoked -- read the spent login back,
+// refreshed with it, got invalid_grant, and blanked the login. The harness
+// reproduces that sequence with the error text the three logouts since the
+// server began revoking showed, "OAuth session expired and could not be
+// refreshed"; that each of them ran exactly so is inferred, not observed.
+// Claude Code's own rotation is written under `.oauth_refresh.lock`; that a
+// session's 401 recovery waits on that lock is read from the bundle's
+// strings ("OAuth 401 recovery: waiting up to"), not measured.
+//
+// A session still holding an account a switch moved away from is NOT such a
+// spender, cached keychain item or not: every store of the home the switch
+// wrote holds another login, or none, by then, so when the account's refresh here revokes the access token
+// the session is using, its next request 401s and it acts on what the store
+// holds, which is never the stored login. So no account is held here for
+// sessions that started before a switch. (A kept login's one refresh does
+// wait for them -- store.KeptRecoveryBlocked -- but not for this: there a
+// session's process stands for stores and spends ccdad cannot see.) A
+// Claude Code session becomes a second spender only while a store it reads still holds that
+// login or a generation of it ccdad has not stored, and the refusals below
+// are for exactly those: isLiveLogin and claudeCodeMayHold for Claude Code's
+// own stores (ErrLivenessUnknown when they cannot be read), keptMayHold for a
+// login a command kept before writing over it, and store.SessionHoldsGrant
+// for a session ccdad seeded in a credential home of its own. A Claude Code
+// started on a CLAUDE_CONFIG_DIR ccdad did not make is visible to none of
+// them.
 //
 // The live login is therefore READ, never refreshed: this reads what Claude
 // Code has, adopts it into the stored snapshot so a later `ccdad switch` back is

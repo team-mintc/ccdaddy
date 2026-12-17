@@ -366,9 +366,9 @@ func (n Namer) Name(ctx context.Context, s *store.Store, login cclink.Blob) (sto
 // carryKept marks every kept login this naming may have carried on
 // (store.MarkKeptCarried), so its one refresh never happens: login, just
 // named, may be the next generation of a login kept before it, minted by a
-// Claude Code session that still had the kept one -- a session caches the
-// keychain item, and refreshes with the refresh token it holds in memory --
-// and then the kept login's refresh token is spent, and presenting it may
+// Claude Code session that read the kept one from a store before the switch
+// wrote over it -- a session refreshes only what a store holds when it looks
+// -- and then the kept login's refresh token is spent, and presenting it may
 // revoke the login that spent it.
 //
 // Whose account the naming says is no evidence either way: whose the kept

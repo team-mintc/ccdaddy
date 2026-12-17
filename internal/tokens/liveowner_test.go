@@ -36,8 +36,9 @@ func readLiveRecord(t *testing.T) record {
 
 // THE REGRESSION. ccdad used to rotate the live login itself in the band
 // (5m, 30m] before expiry. Since 2026-12-16 the token endpoint revokes the old
-// access token on refresh, so every running Claude Code session 401'd, spent
-// its in-memory refresh token -- already rotated -- and blanked the login.
+// access token on refresh, so a running Claude Code session 401'd before
+// ccdad's write of the new pair landed, read the spent login back from the
+// store, refreshed with it, and blanked the login (see AccessToken).
 // The live login's grant is Claude Code's: wherever it sits in its life, the
 // token endpoint is not called and the live file is not touched.
 func TestTheLiveLoginIsNeverRefreshedByCcdad(t *testing.T) {

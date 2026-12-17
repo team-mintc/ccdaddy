@@ -551,9 +551,13 @@ func RecordKeptRefresh(k KeptLogin, fresh cclink.Blob) (string, error) {
 //     one in the file behind it.
 //   - With a keychain item -- on macOS, whether or not one is there now -- no
 //     Claude Code process that started before k was
-//     kept is still running (sessionsBefore): a session caches the item, and
-//     refreshes with the refresh token it holds in memory, so one that read k
-//     can spend it at any time and nothing on disk shows it. A pair ccdad
+//     kept is still running (sessionsBefore). Not because a session spends a
+//     login from memory -- it reads the store again at its refresh window and
+//     on a 401 and acts on what it holds then (tokens.Source.AccessToken) --
+//     but because a session that was running may hold k in the stores of a
+//     Claude Code home this process does not read, or may already have
+//     refreshed k into a login named before k was kept, which nothing marked
+//     as carrying k on (ccactivity.StartedBefore). A pair ccdad
 //     minted itself (KeptBy.Minted) was never in a store, and no session read
 //     it. Without an item there is only the file, which a session reads again
 //     when it changes.

@@ -177,11 +177,12 @@ must reference accounts by `uuid` or `alias`.
   so only while nothing else can hold the login or the login after it: no
   Claude Code login store holds it or a login nobody has named, no stored
   login matches it, no other unnamed kept login may be newer, no login has
-  been named since its refresh window opened, and, where Claude Code keeps
-  its login in the macOS keychain, no Claude Code process that started
-  before it was kept is still running, since a session caches the keychain
-  item and can refresh from memory. Until then it holds every stored login
-  whose token has run out, as an unnamed kept login does. A refresh whose
+  been named since it was kept and its refresh window opened, and, where
+  Claude Code keeps its login in the macOS keychain, no Claude Code process
+  that started before it was kept is still running, since such a session
+  may hold it in another Claude Code home's stores or may already have
+  refreshed it. Until then it holds every stored login whose token has run
+  out, as an unnamed kept login does. A refresh whose
   answer is lost, that meets a server error, or that the token endpoint
   refuses as spent, is never retried; only one that never connected, or was
   refused before anything rotated (429, 503, another client error), is.
