@@ -46,6 +46,14 @@ must reference accounts by `uuid` or `alias`.
   keeps it off unless `CCDAD_DESKTOP` turns it on. A headless daemon opens no
   port and writes no file. `ccdad doctor` gains an informational `local-api`
   row, and its `permissions` row checks `api.json`.
+- **Desktop icons.** `assets/desktop/` holds the app icon (a 1024 px master,
+  PNGs from 16 to 512 px, `app.icns` and `app.ico`) and the tray / menu-bar
+  icon in four states, `ok`, `switching`, `warn` and `error`: macOS template
+  images at 18 and 36 px, Windows `.ico` files at 16 to 32 px and Linux PNGs
+  at 22 and 44 px. The states differ by a badge shape, not only by colour, so
+  they still read in a monochrome menu bar. Nothing uses them yet;
+  `assets/desktop/README.md` names each file and `PROVENANCE.md` records how
+  each was made.
 
 ### Changed
 
