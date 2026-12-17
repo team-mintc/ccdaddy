@@ -2,7 +2,10 @@ package cli
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -92,5 +95,40 @@ func TestAppTakesNoArguments(t *testing.T) {
 	t.Setenv("CCDAD_DESKTOP", "off")
 	if code, _, _, _ := runRoot(t, "app", "extra"); code != ExitUsage {
 		t.Errorf("app with an argument exit %d, want %d", code, ExitUsage)
+	}
+}
+
+// A tray started at login has the session's PATH, which may not hold the
+// directory install.sh put ccdad and ccdad-desktop in; the window beside the
+// running ccdad is found first.
+func TestTheLinuxWindowBesideCcdadIsFoundBeforePath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux window is looked up on Linux; Windows has no execute bit to find it by")
+	}
+	dir := t.TempDir()
+	self := filepath.Join(dir, "ccdad")
+	exe := func() (string, error) { return self, nil }
+	onPath := func(name string) (string, error) { return "/usr/bin/" + name, nil }
+	notOnPath := func(name string) (string, error) { return "", errors.New("not found") }
+
+	if got, _ := besideThenPath(exe, onPath)("ccdad-desktop"); got != "/usr/bin/ccdad-desktop" {
+		t.Errorf("with nothing beside ccdad, found %q; want PATH's", got)
+	}
+	beside := filepath.Join(dir, "ccdad-desktop")
+	if err := os.WriteFile(beside, []byte("#!/bin/sh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := besideThenPath(exe, notOnPath)("ccdad-desktop"); err == nil {
+		t.Error("a file beside ccdad that is not executable was taken for the window")
+	}
+	if err := os.Chmod(beside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := besideThenPath(exe, onPath)("ccdad-desktop"); err != nil || got != beside {
+		t.Errorf("found %q (%v), want the one beside ccdad", got, err)
+	}
+	broken := func() (string, error) { return "", errors.New("no /proc") }
+	if got, _ := besideThenPath(broken, onPath)("ccdad-desktop"); got != "/usr/bin/ccdad-desktop" {
+		t.Errorf("with the running binary unknown, found %q; want PATH's", got)
 	}
 }

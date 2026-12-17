@@ -83,6 +83,24 @@ The Windows installer adds `%LOCALAPPDATA%\Programs\ccdad` to the user PATH and
 updates the current PowerShell session. Release targets are Linux, macOS and
 Windows, each on amd64 and arm64.
 
+### On a desktop
+
+Both installers ask the binary they just installed, `ccdad desktop status`,
+whether this is a desktop session; `CCDAD_DESKTOP=on` or `off` decides instead.
+Headless machines and SSH sessions get the binary and nothing more.
+
+- **Linux:** the installer adds `ccdad-desktop` (the window, which needs GTK 3
+  and WebKitGTK 4.1) beside `ccdad`, its menu entry and icons under
+  `~/.local/share`, and an autostart entry for `ccdad tray`.
+- **Windows:** the tray is part of `ccdad.exe`; the installer registers
+  `ccdad tray` to start at sign-in.
+- **macOS:** the menu-bar app and widget are `Ccdad.app`, published on the
+  releases page as `Ccdad-<version>.dmg`. The installer only points at it. The
+  app carries its own `ccdad`, which shares the same store of accounts.
+
+`ccdad desktop autostart off` removes the login entry, and `ccdad uninstall`
+removes everything the desktop install added.
+
 ### Installer options
 
 | Environment variable | Meaning | Default |
@@ -90,6 +108,7 @@ Windows, each on amd64 and arm64.
 | `CCDAD_INSTALL_DIR` | Installation directory | `~/.local/bin` on Unix; `%LOCALAPPDATA%\Programs\ccdad` on Windows |
 | `CCDAD_VERSION` | A specific release tag | Latest stable release |
 | `CCDAD_BASE_URL` | Release download origin for a mirror | GitHub releases |
+| `CCDAD_DESKTOP` | `on` or `off` overrides desktop detection | Detected |
 
 Both installers verify SHA-256 checksums before replacing the binary. The Unix
 installer does not edit shell startup files; `ccdad setup-path` manages those.
@@ -280,6 +299,8 @@ Run `ccdad <command> --help` for exact flags and argument handling.
 | `ccdad app [--mini]` | Open the desktop app window; `--mini` is a small always-on-top one |
 | `ccdad doctor` | Diagnose credentials, routing, configuration, and daemon health |
 | `ccdad tray` | Show the fleet in the notification area (Windows and Linux desktops) |
+| `ccdad desktop status` | Say whether the desktop surfaces may start here, and why |
+| `ccdad desktop autostart [on\|off]` | Start `ccdad tray` at login, or stop (Windows and Linux) |
 | `ccdad update` | Install a verified release |
 | `ccdad uninstall` | Remove ccdad |
 
@@ -824,8 +845,8 @@ and "Quit tray". Clicking the icon itself opens the window. It follows
 starts a daemon itself. It exits with status 4 when the desktop is off. On
 Linux it needs a StatusNotifierItem host (KDE, most panels, or GNOME's
 AppIndicator extension); without one it says so and opens the window once
-instead. On Windows it is a console program like the rest of ccdad, so a
-startup entry should start it hidden. On macOS the menu bar belongs to
+instead. On Windows, started at sign-in rather than from a terminal, it
+closes the console window Windows opens for it once its icon is up. On macOS the menu bar belongs to
 Ccdad.app, and `ccdad tray` exits with status 4.
 
 ### Environment

@@ -10,6 +10,8 @@
 #                      non-prerelease). Prereleases are published but are never
 #                      "latest", so they can only be installed by pinning.
 #   CCDAD_BASE_URL     download origin, for mirrors and for the test harness
+#   CCDAD_DESKTOP      on, off or auto: whether to treat this as a desktop
+#                      session (see "desktop" below). Default: ccdad decides.
 #
 # `curl | bash` puts the script itself on stdin, so nothing here may read from
 # stdin: no prompts, no `read`, and therefore no offer to edit a shell profile.
@@ -133,10 +135,16 @@ if ! grep -Eq '^[0-9a-f]{64}  ' "$sums"; then
 	die "$DOWNLOAD/sha256sums.txt is not a checksum file — a proxy or an error page?"
 fi
 
-# Anchored at both ends and TWO spaces, which is exactly what sha256sum and
-# macOS `shasum -a 256` emit. One space matches nothing; a missing trailing
-# anchor lets ccdad-linux-amd64 match a ccdad-linux-amd64.exe-shaped neighbour.
-expected=$(grep -E "^[0-9a-f]{64}  ${ASSET}\$" "$sums" | head -n 1 | cut -d' ' -f1 || true)
+# The recorded digest of one asset, or nothing. Anchored at both ends and TWO
+# spaces, which is exactly what sha256sum and macOS `shasum -a 256` emit. One
+# space matches nothing; a missing trailing anchor lets ccdad-linux-amd64 match
+# a ccdad-linux-amd64.exe-shaped neighbour. The name's dots are escaped, so
+# ccdad-desktop-linux-amd64.tar.gz matches itself and nothing shaped like it.
+listed_sum() {
+	grep -E "^[0-9a-f]{64}  $(printf '%s' "$1" | sed 's/[.]/[.]/g')\$" "$sums" | head -n 1 | cut -d' ' -f1 || true
+}
+
+expected=$(listed_sum "$ASSET")
 [ -n "$expected" ] || die "$ASSET is not listed in $DOWNLOAD/sha256sums.txt — refusing to install unverified"
 
 info "downloading $ASSET"
@@ -171,6 +179,112 @@ chmod 0755 "$tmp/$ASSET"
 mv -f -- "$tmp/$ASSET" "$TARGET"
 
 info "installed $("$TARGET" --version 2>/dev/null || echo ccdad) to $TARGET"
+
+# ------------------------------------------------------------------- desktop
+
+# On a desktop, ccdad has more to offer than the CLI: a tray icon and a window
+# on Linux, a menu-bar app and widget on macOS. Whether this IS a desktop is
+# asked of the binary just installed, never re-derived here: `ccdad desktop
+# status` is the one verdict every desktop surface obeys (CCDAD_DESKTOP, then
+# desktop.mode, then detecting a display, a session bus, a console session,
+# and no SSH), and it exits 0 only when the answer is yes. Everything else --
+# a headless machine, an SSH login, a release older than the command (which
+# answers `unknown command` and exits 2) -- takes no branch below, so the
+# install is exactly the binary and nothing more.
+
+DESKTOP_ASSET=ccdad-desktop-linux-$goarch.tar.gz
+
+# fetch_window downloads the window, verifies it against the sums file, and
+# unpacks it into the scratch directory, or says why it could not. The window
+# is optional, so a failure here is reported rather than fatal -- ccdad is
+# already installed and the tray is part of it -- but it is never installed
+# unverified: nothing of it leaves the scratch directory unless this returns 0.
+fetch_window() {
+	desktop_expected=$(listed_sum "$DESKTOP_ASSET")
+	if [ -z "$desktop_expected" ]; then
+		info "this release has no $DESKTOP_ASSET"
+		return 1
+	fi
+	info "downloading $DESKTOP_ASSET"
+	if ! fetch "$DOWNLOAD/$DESKTOP_ASSET" "$tmp/$DESKTOP_ASSET"; then
+		info "cannot download $DOWNLOAD/$DESKTOP_ASSET"
+		return 1
+	fi
+	actual=$(digest "$tmp/$DESKTOP_ASSET")
+	if [ "$actual" != "$desktop_expected" ]; then
+		info "checksum mismatch for $DESKTOP_ASSET
+    expected $desktop_expected
+    got      $actual"
+		return 1
+	fi
+	mkdir -p -- "$tmp/desktop"
+	if ! tar -xzf "$tmp/$DESKTOP_ASSET" -C "$tmp/desktop" || [ ! -f "$tmp/desktop/bin/ccdad-desktop" ]; then
+		info "$DESKTOP_ASSET is not the ccdad window's archive"
+		return 1
+	fi
+}
+
+# The window program, its menu entry and icons, and the tray's login item. The
+# asset is laid out as an install prefix (scripts/build-desktop-linux.sh): the
+# program goes beside ccdad, the menu entry and icons into the XDG data home,
+# which is where `ccdad uninstall` looks for them.
+install_linux_desktop() {
+	if fetch_window; then
+		data=${XDG_DATA_HOME:-}
+		case "$data" in
+		/*) ;;
+		*) data=$HOME/.local/share ;;
+		esac
+		mkdir -p -- "$data/applications" "$data/icons" || die "cannot create $data"
+		cp -R -- "$tmp/desktop/share/icons/." "$data/icons/" || die "cannot copy the ccdad window's icons into $data"
+		# The menu runs the window by absolute path, since the login
+		# session's PATH may not hold the install directory. A directory with
+		# a character a desktop entry would have to quote keeps the bare name,
+		# which PATH resolves as before.
+		menu=$data/applications/ccdad.desktop
+		case "$INSTALL_DIR" in
+		*[!A-Za-z0-9/._+-]*) cp -- "$tmp/desktop/share/applications/ccdad.desktop" "$menu" ;;
+		*) sed "s|^Exec=ccdad-desktop|Exec=$INSTALL_DIR/ccdad-desktop|" \
+			"$tmp/desktop/share/applications/ccdad.desktop" >"$menu" ;;
+		esac || die "cannot write $menu"
+		chmod 0755 "$tmp/desktop/bin/ccdad-desktop"
+		mv -f -- "$tmp/desktop/bin/ccdad-desktop" "$INSTALL_DIR/ccdad-desktop"
+		info "installed the ccdad window to $INSTALL_DIR/ccdad-desktop, with its menu entry in $data/applications"
+	else
+		info "the ccdad window is not installed; the tray, which is part of ccdad, still is"
+	fi
+	# Its own message says what it did; 3 is "already registered".
+	if "$TARGET" desktop autostart on || [ $? -eq 3 ]; then
+		info "ccdad tray starts at your next login. To start it now:"
+		info ""
+		info "    \"$TARGET\" tray &"
+	else
+		info "the tray's login item could not be registered. To retry:"
+		info ""
+		info "    \"$TARGET\" desktop autostart on"
+	fi
+}
+
+# Ccdad.app is a signed, notarized bundle that carries its own ccdad and its
+# own login item; mounting a dmg and copying an app into /Applications from a
+# piped script is not something to do unasked. So on macOS this only says
+# where the app is.
+suggest_mac_app() {
+	info ""
+	info "This Mac has a desktop session. The menu-bar app and widget are Ccdad.app,"
+	info "which this installer does not install. Download it from the release:"
+	info ""
+	info "    https://github.com/$REPO_SLUG/releases (Ccdad-<version>.dmg)"
+	info ""
+	info "Ccdad.app carries its own ccdad, and the two share one store of accounts."
+}
+
+if "$TARGET" desktop status >/dev/null 2>&1; then
+	case "$goos" in
+	linux) install_linux_desktop ;;
+	darwin) suggest_mac_app ;;
+	esac
+fi
 
 case ":${PATH:-}:" in
 *":$INSTALL_DIR:"*) ;;

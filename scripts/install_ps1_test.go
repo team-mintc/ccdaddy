@@ -353,6 +353,7 @@ func runInstallPs1(t *testing.T, dir string, env map[string]string) (string, err
 		"CCDAD_VERSION=",
 		"PROCESSOR_ARCHITEW6432=",
 		"PROCESSOR_ARCHITECTURE=AMD64",
+		"CCDAD_DESKTOP=",
 	)
 	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)

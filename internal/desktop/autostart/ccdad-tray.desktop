@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=ccdad tray
+Comment=Show ccdad in the notification area
+Exec=ccdad tray
+Icon=ccdad
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

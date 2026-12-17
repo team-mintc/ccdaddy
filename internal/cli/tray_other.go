@@ -9,3 +9,7 @@ import "syscall"
 func appWindowAttrs() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true}
 }
+
+// detachLaunchConsole has nothing to do here: only Windows gives a program a
+// console window of its own for being a console program.
+func detachLaunchConsole() {}

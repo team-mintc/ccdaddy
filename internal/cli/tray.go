@@ -31,6 +31,9 @@ type trayEnv struct {
 	newBackend func(fs.FS) (tray.Backend, error)
 	open       func(mini bool) error
 	watch      func(context.Context) <-chan client.Update
+	// detach lets go of a console the tray was given only because it is a
+	// console program. See detachLaunchConsole.
+	detach func()
 }
 
 func defaultTrayEnv() trayEnv {
@@ -43,6 +46,7 @@ func defaultTrayEnv() trayEnv {
 		watch: func(ctx context.Context) <-chan client.Update {
 			return client.Watch(ctx, client.WatchOptions{})
 		},
+		detach: detachLaunchConsole,
 	}
 }
 
@@ -95,6 +99,9 @@ func runTray(ctx context.Context, cmd *cobra.Command, env trayEnv) error {
 	case err != nil:
 		return fmt.Errorf("starting the tray: %w", err)
 	}
+	// Only once the icon is up: every refusal above is still printed to
+	// whatever console there is.
+	env.detach()
 	return tray.Run(ctx, tray.Options{
 		Backend: backend,
 		Updates: env.watch(ctx),
@@ -104,6 +111,11 @@ func runTray(ctx context.Context, cmd *cobra.Command, env trayEnv) error {
 		},
 	})
 }
+
+// ownsConsoleAlone reports that the calling process is the only one attached
+// to its console, from GetConsoleProcessList's count. Zero is no console, or
+// an answer the call could not give, and neither is one to let go of.
+func ownsConsoleAlone(attached uint32) bool { return attached == 1 }
 
 // appWindowArgs is the command line that opens the dashboard window.
 func appWindowArgs(mini bool) []string {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -251,7 +252,19 @@ func runUninstall(cmd *cobra.Command, assumeYes bool) error {
 	// Claude Code's directory with no command that mentions them again.
 	claimDir, claimPresent := credentialHomeResidue()
 
-	if !storeState.present && !removableBinary && len(pathPlaces) == 0 && pathErr == nil && !claimPresent {
+	// What a desktop install added: the tray's login item, and on Linux the
+	// window program. A login item left behind starts a deleted binary at
+	// every logon, which is residue the user would never trace back here.
+	// The window program is looked for only beside a binary this command may
+	// delete: beside a package manager's, it is the package's to remove.
+	windowDir := ""
+	if removableBinary {
+		windowDir = pathDir
+	}
+	home, _ := os.UserHomeDir()
+	desktopLeft := findDesktopResidue(out, runtime.GOOS, windowDir, os.Getenv, home)
+
+	if !storeState.present && !removableBinary && len(pathPlaces) == 0 && pathErr == nil && !claimPresent && !desktopLeft.present() {
 		fmt.Fprintln(out, "Nothing to uninstall: there is no ccdad store here"+describeBinary(exe, exeErr, owner)+".")
 		return WithCode(errSilent, ExitNothingToDo)
 	}
@@ -265,6 +278,7 @@ func runUninstall(cmd *cobra.Command, assumeYes bool) error {
 	for _, place := range pathPlaces {
 		fmt.Fprintf(out, "It will also remove ccdad's PATH entry from %s.\n", place)
 	}
+	desktopLeft.enumerate(out)
 
 	if !assumeYes {
 		if !stdinIsTTY() {
@@ -355,6 +369,8 @@ func runUninstall(cmd *cobra.Command, assumeYes bool) error {
 			fmt.Fprintf(out, "Removed %s.\n", exe)
 		}
 	}
+
+	desktopLeft.remove(out)
 
 	if hasLive {
 		fmt.Fprintf(out, "You are still logged in to Claude Code as %s; ccdad did not touch that.\n", current.Label())

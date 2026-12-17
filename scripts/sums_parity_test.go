@@ -117,14 +117,18 @@ func goSums(body, asset string) (bool, string) {
 	return shape, hash
 }
 
-// installShPatterns reads install.sh's two grep expressions OUT of install.sh,
-// rather than spelling a second copy of them here.
+// installShPatterns reads install.sh's shape expression and its row lookup OUT
+// of install.sh, rather than spelling a second copy of them here.
 //
 // That is the difference between a test that compares Go against install.sh and
 // one that compares Go against somebody's memory of install.sh: if the
 // installer's rule drifts, the corpus below goes red, instead of staying green
-// against a copy nobody updated. Each expression must appear exactly once, and
-// not finding it is a failure with a sentence rather than a silent fallback.
+// against a copy nobody updated. Each must appear exactly once, and not
+// finding it is a failure with a sentence rather than a silent fallback.
+//
+// The row lookup is the whole listed_sum function, not its grep alone: the
+// name's escaping, head, cut and the `|| true` are the rule as much as the
+// pattern is.
 func installShPatterns(t *testing.T) (shape, row string) {
 	t.Helper()
 	body, err := os.ReadFile(filepath.Join("..", "install.sh"))
@@ -140,14 +144,12 @@ func installShPatterns(t *testing.T) (shape, row string) {
 		return m[0][1]
 	}
 	return one(regexp.MustCompile(`grep -Eq '([^']*)'`), "shape"),
-		one(regexp.MustCompile(`grep -E "([^"]*)"`), "row lookup")
+		one(regexp.MustCompile(`(?ms)^(listed_sum\(\) \{\n.*?^\})$`), "row lookup")
 }
 
-// shellSums is install.sh's answer: its own two expressions, against a real
-// file, through a real shell. The row lookup keeps the whole pipeline — head,
-// cut and the `|| true` — because the pipeline is the rule and not just the
-// pattern, and it runs under bash so that ${ASSET} expands and \$ unescapes
-// exactly as they do in the installer.
+// shellSums is install.sh's answer: its own shape expression and its own
+// listed_sum, against a real file, through a real shell, so that the
+// escaping and \$ unescape exactly as they do in the installer.
 func shellSums(t *testing.T, shape, row, path, asset string) (bool, string) {
 	t.Helper()
 	env := append(os.Environ(), "ASSET="+asset, "SUMS="+path)
@@ -156,7 +158,7 @@ func shellSums(t *testing.T, shape, row, path, asset string) (bool, string) {
 	c.Env = env
 	looksLikeSums := c.Run() == nil
 
-	c = exec.Command("bash", "-c", `grep -E "`+row+`" "$SUMS" | head -n 1 | cut -d' ' -f1 || true`)
+	c = exec.Command("bash", "-c", row+"\n"+`sums=$SUMS; listed_sum "$ASSET"`)
 	c.Env = env
 	out, err := c.Output()
 	if err != nil {

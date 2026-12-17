@@ -15,6 +15,9 @@
       CCDAD_VERSION       a released tag to pin, e.g. v1.2.3 (default: the
                           latest non-prerelease)
       CCDAD_BASE_URL      download origin, for mirrors and for the tests
+      CCDAD_DESKTOP       on, off or auto: whether to treat this as a
+                          desktop session (see Test-CcdadDesktop). Default:
+                          ccdad decides.
 
     This file is kept ASCII-only on purpose: 5.1 decodes a piped script by
     guessing at the encoding, and a stray non-ASCII byte can turn the whole
@@ -316,6 +319,55 @@ function Install-CcdadBinary {
     Move-Item -LiteralPath $Source -Destination $Target -Force
 }
 
+function Test-CcdadDesktop {
+    <#
+    .SYNOPSIS
+        Is this a desktop session, by the verdict of the binary just installed?
+    .DESCRIPTION
+        Asked of ccdad rather than re-derived here: `ccdad desktop status` is
+        the one verdict every desktop surface obeys (CCDAD_DESKTOP, then
+        desktop.mode, then detection: an interactive session that is not
+        session 0, not a service and not SSH), and it exits 0 only for yes. A
+        release older than the command answers `unknown command` with exit 2,
+        which reads as no -- so does anything that throws.
+    #>
+    param([string]$Binary)
+
+    # Continue, locally: under Windows PowerShell 5.1 a native command's
+    # redirected stderr arrives as error records, which 'Stop' would turn
+    # into an exception and so into a "no" the binary never said.
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Binary desktop status 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Register-CcdadTray {
+    <#
+    .SYNOPSIS
+        Have `ccdad tray` start at sign-in, through ccdad itself.
+    .DESCRIPTION
+        `ccdad desktop autostart on` writes the HKCU Run value and is what
+        `ccdad uninstall` takes back, so the value has one owner. Exit 3 is
+        "already registered". Its own message, on stderr, says what it did.
+    #>
+    param([string]$Binary)
+
+    # Its message is on stderr. Merged and written to the host, so a host
+    # that captures native stderr (the ISE, an editor's console) shows it as
+    # text, and Continue for the reason Test-CcdadDesktop gives.
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $Binary desktop autostart on 2>&1 | ForEach-Object { Write-Host "$_" }
+        return ($LASTEXITCODE -eq 0 -or $LASTEXITCODE -eq 3)
+    } catch {
+        return $false
+    }
+}
+
 function Get-CcdadFile {
     param([string]$Uri, [string]$OutFile)
     Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
@@ -401,6 +453,18 @@ function Invoke-CcdadInstall {
         $version = 'ccdad'
         try { $version = (& $target --version 2>$null | Select-Object -First 1) } catch { }
         Write-Host "installed $version to $target"
+
+        # On a desktop, the tray: one more thing in the same ccdad.exe, so all
+        # there is to add is the sign-in entry. Headless, nothing is.
+        if (Test-CcdadDesktop -Binary $target) {
+            if (Register-CcdadTray -Binary $target) {
+                Write-Host "ccdad tray starts at your next sign-in. To start it now:"
+                Write-Host "    Start-Process '$target' tray -WindowStyle Hidden"
+            } else {
+                Write-Host "The tray's sign-in entry could not be registered; to retry, run:"
+                Write-Host "    & '$target' desktop autostart on"
+            }
+        }
 
         $addedToRegistry = Add-CcdadToUserPath -Directory $installDir
 

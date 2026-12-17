@@ -47,6 +47,7 @@ type trayRun struct {
 	env      trayEnv
 	opened   []bool
 	backends int
+	detached int
 }
 
 func newTrayRun(mode string, backend func() (tray.Backend, error)) *trayRun {
@@ -59,7 +60,8 @@ func newTrayRun(mode string, backend func() (tray.Backend, error)) *trayRun {
 			r.backends++
 			return backend()
 		},
-		open: func(mini bool) error { r.opened = append(r.opened, mini); return nil },
+		open:   func(mini bool) error { r.opened = append(r.opened, mini); return nil },
+		detach: func() { r.detached++ },
 		watch: func(ctx context.Context) <-chan client.Update {
 			ch := make(chan client.Update, 1)
 			ch <- client.Update{Err: client.ErrNoDaemon}
@@ -156,6 +158,39 @@ func TestTrayRunsUntilQuit(t *testing.T) {
 	}
 	if last := b.shown[len(b.shown)-1]; last.State != tray.StateError || !strings.Contains(last.Tooltip, "not running") {
 		t.Fatalf("with no daemon the tray shows %+v", last)
+	}
+	if r.detached != 1 {
+		t.Errorf("the tray let go of its console %d times, want once, after its icon was up", r.detached)
+	}
+}
+
+// TestTrayKeepsItsConsoleWhenItRefuses: a refusal is printed, so the console
+// it is printed to must still be there.
+func TestTrayKeepsItsConsoleWhenItRefuses(t *testing.T) {
+	isolate(t)
+	for name, r := range map[string]*trayRun{
+		"desktop off":    newTrayRun("off", func() (tray.Backend, error) { return newTrayBackend(), nil }),
+		"no backend":     newTrayRun("on", func() (tray.Backend, error) { return nil, tray.ErrUnsupported }),
+		"backend failed": newTrayRun("on", func() (tray.Backend, error) { return nil, errors.New("bus refused") }),
+	} {
+		r.run(t)
+		if r.detached != 0 {
+			t.Errorf("%s: the tray let go of its console before saying why it stopped", name)
+		}
+	}
+}
+
+// TestOnlyAConsoleOfItsOwnIsLetGo: a tray started from a terminal shares
+// that terminal's console, and freeing it would take the user's logs and
+// their Ctrl+C away.
+func TestOnlyAConsoleOfItsOwnIsLetGo(t *testing.T) {
+	for _, tc := range []struct {
+		attached uint32
+		want     bool
+	}{{0, false}, {1, true}, {2, false}, {5, false}} {
+		if got := ownsConsoleAlone(tc.attached); got != tc.want {
+			t.Errorf("ownsConsoleAlone(%d) = %v, want %v", tc.attached, got, tc.want)
+		}
 	}
 }
 

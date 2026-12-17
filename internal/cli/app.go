@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -94,7 +95,7 @@ func planApp(goos string, mini, smoke, desktopOn bool, desktopReason string, loo
 		if err != nil {
 			return appLaunch{kind: appRefuse, reason: linuxDesktopName + " is not installed: on Linux the app window is a " +
 				"separate program, because it links WebKitGTK and ccdad itself links nothing. Install the " +
-				linuxDesktopName + " package for this release and put it on PATH"}
+				linuxDesktopName + " package for this release, beside ccdad or on PATH"}
 		}
 		argv := []string{path}
 		if mini {
@@ -103,6 +104,23 @@ func planApp(goos string, mini, smoke, desktopOn bool, desktopReason string, loo
 		return appLaunch{kind: appExec, argv: argv}
 	}
 	return appLaunch{kind: appRefuse, reason: "ccdad app has no window on " + goos}
+}
+
+// besideThenPath finds a companion program in the directory this ccdad runs
+// from before it asks PATH. install.sh puts ccdad-desktop beside ccdad, and a
+// tray started at login runs with the session's PATH, which holds
+// ~/.local/bin only when a login profile put it there; the program next to
+// the binary that is running is the one that release installed.
+func besideThenPath(exe func() (string, error), lookPath func(string) (string, error)) func(string) (string, error) {
+	return func(name string) (string, error) {
+		if self, err := exe(); err == nil {
+			candidate := filepath.Join(filepath.Dir(self), name)
+			if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0 {
+				return candidate, nil
+			}
+		}
+		return lookPath(name)
+	}
 }
 
 func newAppCmd() *cobra.Command {
@@ -118,7 +136,7 @@ func newAppCmd() *cobra.Command {
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			on, reason := appDesktopVerdict()
-			return runApp(cmd, planApp(runtime.GOOS, mini, smoke, on, reason, exec.LookPath), mini, smoke)
+			return runApp(cmd, planApp(runtime.GOOS, mini, smoke, on, reason, besideThenPath(executablePath, exec.LookPath)), mini, smoke)
 		},
 	}
 	cmd.Flags().BoolVar(&mini, strings.TrimPrefix(miniFlag, "--"), false, "open the small always-on-top window")

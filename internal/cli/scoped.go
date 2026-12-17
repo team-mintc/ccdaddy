@@ -271,6 +271,15 @@ var scopedSessionAllowed = map[string]bool{
 	// app`, which re-enters this tree with its own verdict.
 	"ccdad tray": true,
 
+	// The desktop group touches no credential: the bare group is a usage
+	// error, status reads the environment, desktop.mode and the session, and
+	// autostart writes the user's login item (an XDG autostart entry or an
+	// HKCU Run value), which are the same from inside a scoped session as
+	// from outside it.
+	"ccdad desktop":           true,
+	"ccdad desktop status":    true,
+	"ccdad desktop autostart": true,
+
 	// runway reads the usage cache and the recorded series, both of which live
 	// under CCDAD_HOME. A session scopes Claude Code's credential and config
 	// homes and nothing else, so the fleet it measures is the same fleet from

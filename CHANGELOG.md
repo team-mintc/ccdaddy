@@ -173,6 +173,38 @@ must reference accounts by `uuid` or `alias`.
   after 30 seconds; it shows no message box and keeps its console, and it
   neither asks the daemon nor writes to the store. Elsewhere it exits 4 and
   names the platform's own check.
+- **The installers set up the desktop surfaces on a desktop.** Each asks the
+  binary it has just installed, through the new `ccdad desktop status` (exit
+  0 on, 5 off), so `CCDAD_DESKTOP`, `desktop.mode` and detection decide there
+  exactly as they do for the tray. On a Linux desktop `install.sh` also
+  installs `ccdad-desktop` beside ccdad, with its menu entry and icons in the
+  XDG data home, verified against the same checksum file (a window that
+  cannot be fetched or verified is reported and left out, and the install
+  still succeeds); on a Mac desktop it points at Ccdad.app's dmg on the
+  releases page and installs nothing more. On a Linux or Windows desktop
+  both installers register `ccdad tray` to start at login. A headless machine, an
+  SSH session, or a release older than `ccdad desktop` gets the install it
+  got before, byte for byte.
+- **`ccdad desktop autostart on|off`** registers `ccdad tray` to start at
+  login for this user (an XDG autostart entry on Linux, an HKCU Run value on
+  Windows) or takes it away; with no argument it says which. `on` is refused
+  when the desktop is off. Where a machine-wide entry exists, `off` writes
+  the XDG `Hidden=true` override instead. `ccdad uninstall` removes this
+  user's own login item (a package's machine-wide one stays the package's),
+  and on Linux the `ccdad-desktop` an installer put beside ccdad with its
+  menu entry and icons.
+- **`ccdad app` on Linux runs the `ccdad-desktop` beside ccdad** before one
+  on PATH, so a tray started at login finds the window `install.sh` put
+  there even when the login session's PATH lacks that directory.
+- **`ccdad tray` closes the console window on Windows** when it was started
+  at sign-in rather than from a terminal: ccdad is a console program, and
+  Windows opens a console for one started on its own. Started from a
+  terminal, the tray keeps the terminal's console.
+- **`packaging/`** holds the Homebrew cask for Ccdad.app
+  (`packaging/homebrew/render-cask.sh` fills in a release's version and dmg
+  digest) and `packaging/deb/build-deb.sh`, which builds two Debian packages:
+  `ccdad` alone, with no dependencies, and `ccdad-desktop` with the window,
+  its menu entry and icons, and a machine-wide autostart entry for the tray.
 
 ### Changed
 

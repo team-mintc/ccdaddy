@@ -22,6 +22,7 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/codexauth"
 	"github.com/team-mintc/ccdaddy/internal/codexusage"
 	"github.com/team-mintc/ccdaddy/internal/daemon"
+	"github.com/team-mintc/ccdaddy/internal/desktop/autostart"
 	"github.com/team-mintc/ccdaddy/internal/identity"
 	"github.com/team-mintc/ccdaddy/internal/oauth"
 	"github.com/team-mintc/ccdaddy/internal/provider"
@@ -121,6 +122,11 @@ func isolate(t *testing.T) string {
 	// through somebody else's variable. The two tests that care about it set it
 	// themselves.
 	t.Setenv("CLAUDE_PLUGIN_ROOT", "")
+
+	// The login item, for the reason the home directory is sandboxed: on
+	// Windows it is a value in the real HKCU Run key, which `ccdad uninstall
+	// --yes` deletes and `ccdad desktop autostart on` writes.
+	stubLoginItem(t)
 
 	// THE TWO PATHS NO t.Setenv CAN REACH. Claude Code compiles in
 	// /home/claude/.claude/remote/.oauth_token and .api_key as literals: they
@@ -725,4 +731,59 @@ func stubLiveSource(t *testing.T, src cclink.CredentialSource) {
 		}
 		return st, err
 	}
+}
+
+// fakeLoginItem is an in-memory autostart.Manager.
+type fakeLoginItem struct {
+	exe string // the user entry's binary; "" is no user entry
+	// machine is a package's machine-wide entry, which Remove must leave.
+	machine   bool
+	enables   int
+	disables  int
+	removes   int
+	failWrite error
+}
+
+func (f *fakeLoginItem) Where() string             { return "the test login item" }
+func (f *fakeLoginItem) Registered() (bool, error) { return f.exe != "" || f.machine, nil }
+func (f *fakeLoginItem) Owned() (bool, error)      { return f.exe != "", nil }
+func (f *fakeLoginItem) Remove() (bool, error) {
+	f.removes++
+	if f.failWrite != nil {
+		return false, f.failWrite
+	}
+	was := f.exe != ""
+	f.exe = ""
+	return was, nil
+}
+func (f *fakeLoginItem) Enable(exe string) (bool, error) {
+	f.enables++
+	if f.failWrite != nil {
+		return false, f.failWrite
+	}
+	if f.exe == exe {
+		return false, nil
+	}
+	f.exe = exe
+	return true, nil
+}
+func (f *fakeLoginItem) Disable() (bool, error) {
+	f.disables++
+	if f.failWrite != nil {
+		return false, f.failWrite
+	}
+	was := f.exe != ""
+	f.exe = ""
+	return was, nil
+}
+
+// stubLoginItem puts a fresh fake login item in place for the test, and
+// returns it so a test can seed or inspect it.
+func stubLoginItem(t *testing.T) *fakeLoginItem {
+	t.Helper()
+	saved := newLoginItem
+	t.Cleanup(func() { newLoginItem = saved })
+	f := &fakeLoginItem{}
+	newLoginItem = func() (autostart.Manager, error) { return f, nil }
+	return f
 }

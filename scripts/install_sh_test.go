@@ -68,11 +68,19 @@ func (f *fakeRelease) asked() []string {
 // fakeBinary is a shell script padded past install.sh's one-megabyte shape
 // check, so it is both a plausible download and something the installer can
 // actually execute afterwards.
+//
+// `desktop` answers as the real binary does to CCDAD_DESKTOP=on (status exits
+// 0, autostart registers) and as an older release does to anything else
+// (unknown command, exit 2). The harnesses pin CCDAD_DESKTOP empty, so every
+// test that does not ask for a desktop describes a headless machine whatever
+// the developer's own session is.
 func fakeBinary(marker string) []byte {
 	body := "#!/usr/bin/env bash\n" +
+		"log() { if [ -n \"${CCDAD_FAKE_LOG:-}\" ]; then echo \"$*\" >>\"$CCDAD_FAKE_LOG\"; fi; }\n" +
 		"case \"${1:-}\" in\n" +
 		"--version) echo 'ccdad version " + marker + "' ;;\n" +
-		"daemon) if [ -n \"${CCDAD_FAKE_LOG:-}\" ]; then echo \"daemon ${2:-}\" >>\"$CCDAD_FAKE_LOG\"; fi; exit 2 ;;\n" +
+		"daemon) log \"daemon ${2:-}\"; exit 2 ;;\n" +
+		"desktop) log \"desktop ${2:-} ${3:-}\"; [ \"${CCDAD_DESKTOP:-}\" = on ] || exit 2 ;;\n" +
 		"*) exit 2 ;;\n" +
 		"esac\n"
 	return append([]byte(body), []byte("# "+strings.Repeat("x", 1<<20)+"\n")...)
@@ -136,6 +144,7 @@ func runInstallSh(t *testing.T, dir string, extra ...string) (string, error) {
 		"CCDAD_BASE_URL="+os.Getenv("CCDAD_TEST_ORIGIN"),
 		"CCDAD_INSTALL_DIR="+dir,
 		"CCDAD_VERSION=",
+		"CCDAD_DESKTOP=",
 	)
 	cmd.Env = append(cmd.Env, extra...)
 	out, err := cmd.CombinedOutput()
