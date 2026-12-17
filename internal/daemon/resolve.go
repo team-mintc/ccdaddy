@@ -2,7 +2,9 @@ package daemon
 
 import (
 	"context"
+	"time"
 
+	"github.com/team-mintc/ccdaddy/internal/ccactivity"
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -101,6 +103,11 @@ func (e *Engine) namer() liveowner.Namer {
 		},
 		Remember: e.remember,
 		Rec:      e.recorder(),
+		Now:      e.now,
+		Stores:   cclink.ReadLoginStores,
+		SessionsBefore: func(t time.Time) (bool, error) {
+			return sessionsStartedBefore(t, e.now())
+		},
 	}
 	if e.ResolveOwner != nil {
 		n.Ask = e.pace.Ask(e.now, func(ctx context.Context, token string) (string, error) {
@@ -109,5 +116,22 @@ func (e *Engine) namer() liveowner.Namer {
 			return e.ResolveOwner(ctx, token)
 		})
 	}
+	if e.RefreshKept != nil {
+		n.Refresh = func(ctx context.Context, login cclink.Blob) (cclink.Blob, error) {
+			ctx, cancel := context.WithTimeout(ctx, e.pollTimeout())
+			defer cancel()
+			return e.RefreshKept(ctx, login)
+		}
+		// Held to the oracle's interval, and armed before the claim for the
+		// reason Ask's is: the case that repeats is an endpoint that cannot be
+		// reached, and a tick turns once a second. A refresh that succeeds
+		// happens once per kept login whatever this says
+		// (store.ClaimKeptRefresh).
+		n.MayRefresh = func() bool { return e.keptPace.Take(e.now()) }
+	}
 	return n
 }
+
+// sessionsStartedBefore is ccactivity.StartedBefore, as a var so a test does
+// not read the process table of the machine it runs on.
+var sessionsStartedBefore = ccactivity.StartedBefore

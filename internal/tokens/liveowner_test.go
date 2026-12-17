@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,38 +199,55 @@ func TestAnUnreadableFileBehindTheItemSpendsNoRefreshToken(t *testing.T) {
 
 // keep has a `ccdad` command keep rec as a login it was about to write over
 // while nobody could say whose it was (store.KeepLogin).
-func keep(t *testing.T, rec json.RawMessage) {
+func keep(t *testing.T, rec json.RawMessage) (hash string) {
 	t.Helper()
 	var login cclink.Blob
 	if err := json.Unmarshal([]byte(`{"claudeAiOauth":`+string(rec)+`}`), &login); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := store.KeepLogin(login); err != nil {
+	if _, _, err := store.KeepLogin(login, nil); err != nil {
 		t.Fatal(err)
 	}
+	return store.LoginHash(cclink.LoginIdentity(login))
 }
 
 // A switch wrote over a login Claude Code had just refreshed, and nobody could
 // say whose it was, so the command kept it. It is out of Claude Code's stores
 // now, and still the only copy of some account's grant: the stored refresh
 // token of that account is the one the refresh spent. It holds every stale
-// stored login, as it did while it sat in a store -- until it can no longer be
-// named, when nothing could lift the hold.
+// stored login, as it did while it sat in a store -- and still once its access
+// token has expired, for as long as it can be refreshed once and named
+// (liveowner.Namer.NameKept), which is what lifts the hold. One that can never
+// be named -- its one refresh ruled out, or no refresh token to refresh with --
+// holds nothing, since nothing could ever lift the hold.
 func TestAKeptLoginNobodyHasNamedHoldsEveryStaleStoredLogin(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		left time.Duration
-		held bool
+		name    string
+		left    time.Duration
+		noRT    bool
+		carried bool
+		held    bool
 	}{
-		{"while the oracle can still name it", 7 * time.Hour, true},
-		{"once its access token has expired", -time.Minute, false},
+		{"while the oracle can still name it", 7 * time.Hour, false, false, true},
+		{"once its access token has expired, while it can be recovered", -time.Minute, false, false, true},
+		{"once its access token has expired and its refresh is ruled out", -time.Minute, false, true, false},
+		{"once its access token has expired with no refresh token", -time.Minute, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			isolate(t)
 			seed(t, "u-1", oauthRecord("a1", "r1", time.Now().Add(-time.Hour), ""))
 			seed(t, "u-2", oauthRecord("a2", "r2", time.Now().Add(7*time.Hour), ""))
 			writeLive(t, oauthRecord("a2", "r2", time.Now().Add(7*time.Hour), ""))
-			keep(t, oauthRecord("KEPT-AT", "KEPT-RT", time.Now().Add(tc.left), ""))
+			rt := "KEPT-RT"
+			if tc.noRT {
+				rt = ""
+			}
+			k := keep(t, oauthRecord("KEPT-AT", rt, time.Now().Add(tc.left), ""))
+			if tc.carried {
+				if err := store.MarkKeptCarried(k); err != nil {
+					t.Fatal(err)
+				}
+			}
 
 			src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
 				if tc.held {
@@ -245,6 +263,66 @@ func TestAKeptLoginNobodyHasNamedHoldsEveryStaleStoredLogin(t *testing.T) {
 				t.Fatalf("AccessToken(u-1) = (%q, %v), want u-1 refreshed", got, err)
 			}
 		})
+	}
+}
+
+// RefreshKept spends a kept login's refresh token and answers the login with
+// the new pair, every other key as it was, and writes nothing anywhere: the
+// caller keeps the pair before anything else.
+func TestRefreshKeptAnswersTheLoginWithTheNewPairAndWritesNothing(t *testing.T) {
+	isolate(t)
+	var login cclink.Blob
+	raw := `{"claudeAiOauth":` + string(oauthRecord("OLD-AT", "OLD-RT", time.Now().Add(-time.Hour), "")) +
+		`,"organizationUuid":"org-1"}`
+	if err := json.Unmarshal([]byte(raw), &login); err != nil {
+		t.Fatal(err)
+	}
+	var sent string
+	src := sourceFor(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = string(body)
+		_, _ = io.WriteString(w, tokenResponse("NEW-AT", "NEW-RT", 28800))
+	})
+
+	got, err := src.RefreshKept(context.Background(), login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(sent, "OLD-RT") {
+		t.Errorf("the refresh did not present the kept refresh token: %s", sent)
+	}
+	if id := cclink.LoginIdentity(got); id != "refresh:NEW-RT" {
+		t.Errorf("the answer carries %q, want the new pair", id)
+	}
+	if at, ok := cclink.AccessToken(got); !ok || at != "NEW-AT" {
+		t.Errorf("the answer's access token is %q, want the new one", at)
+	}
+	if string(got["organizationUuid"]) != `"org-1"` {
+		t.Errorf("a key the refresh does not speak to was lost: %s", got["organizationUuid"])
+	}
+	if exp, ok := cclink.LoginExpiry(got); !ok || !exp.After(time.Now()) {
+		t.Errorf("the answer expires at %v, want the new pair's expiry", exp)
+	}
+	if kept, err := store.KeptLogins(); err != nil || len(kept) != 0 {
+		t.Errorf("RefreshKept wrote a kept login: %v %v", kept, err)
+	}
+}
+
+// A refusal that names the refresh token dead is ErrRejected, and the caller
+// drops the login on it: nothing can recover it.
+func TestRefreshKeptReportsASpentRefreshTokenAsRejected(t *testing.T) {
+	isolate(t)
+	var login cclink.Blob
+	if err := json.Unmarshal([]byte(`{"claudeAiOauth":`+
+		string(oauthRecord("OLD-AT", "OLD-RT", time.Now().Add(-time.Hour), ""))+`}`), &login); err != nil {
+		t.Fatal(err)
+	}
+	src := sourceFor(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+	})
+	if _, err := src.RefreshKept(context.Background(), login); !errors.Is(err, ErrRejected) {
+		t.Fatalf("RefreshKept = %v, want ErrRejected", err)
 	}
 }
 

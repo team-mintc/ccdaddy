@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -202,12 +203,13 @@ func TestTokenErrorMessageWithholdsResponseBody(t *testing.T) {
 	}
 }
 
-// TokenError must carry the status and nothing else. A field holding any part of
-// the response body would let the endpoint forge log lines, so the SHAPE of the
-// struct is pinned, not just the text of Error().
+// TokenError must carry the status and nothing else from the wire. A field
+// holding any part of the response body would let the endpoint forge log
+// lines, so the SHAPE of the struct is pinned, not just the text of Error().
+// Unsent is decided before any byte comes back, so it carries none.
 func TestTokenErrorCarriesNothingButKindAndStatus(t *testing.T) {
 	ty := reflect.TypeOf(TokenError{})
-	want := map[string]reflect.Kind{"Kind": reflect.Int, "Status": reflect.Int}
+	want := map[string]reflect.Kind{"Kind": reflect.Int, "Status": reflect.Int, "Unsent": reflect.Bool}
 	if ty.NumField() != len(want) {
 		t.Fatalf("TokenError has %d fields, want exactly %d; no part of the response body may be stored", ty.NumField(), len(want))
 	}
@@ -542,5 +544,45 @@ func TestNewClientDefaults(t *testing.T) {
 	// A login that hangs on a stalled connection never returns to the prompt.
 	if c.HTTP == nil || c.HTTP.Timeout != tokenRequestTimeout {
 		t.Fatalf("HTTP = %+v, want a client with a %s timeout", c.HTTP, tokenRequestTimeout)
+	}
+}
+
+// A refresh that never connected provably spent nothing, and says so; one that
+// connected and lost its answer may have spent the refresh token, and does
+// not.
+func TestATransportFailureSaysWhetherTheRequestCouldHaveBeenSent(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := "http://" + ln.Addr().String()
+	ln.Close()
+	hangUp := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err == nil {
+			conn.Close()
+		}
+	}))
+	defer hangUp.Close()
+
+	for _, tc := range []struct {
+		name     string
+		endpoint string
+		unsent   bool
+	}{
+		{"nothing listening", closed, true},
+		{"the connection dropped after the request", hangUp.URL, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Client{HTTP: &http.Client{}, TokenEndpoint: tc.endpoint}
+			_, err := c.Refresh(context.Background(), RefreshParams{RefreshToken: "RT"})
+			var te *TokenError
+			if !errors.As(err, &te) || te.Kind != TokenErrorTransport {
+				t.Fatalf("Refresh = %v, want a transport TokenError", err)
+			}
+			if te.Unsent != tc.unsent {
+				t.Fatalf("Unsent = %v, want %v", te.Unsent, tc.unsent)
+			}
+		})
 	}
 }

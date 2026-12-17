@@ -117,6 +117,36 @@ must reference accounts by `uuid` or `alias`.
   cannot be read**, for instance on a locked keychain over SSH: whether
   Claude Code is using that login cannot then be ruled out.
 
+- **A login a switch kept no longer strands its account when its access
+  token runs out before anything names it.** `ccdad switch` keeps a login it
+  cannot name in `~/.ccdad/unnamed-logins/` before writing over it, and that
+  login is asked about with its own access token, so one that expired first
+  could never be named again, while its account's stored refresh token was
+  the one its refresh had spent. The daemon, or the next `ccdad switch`, now
+  refreshes such a login once, keeps the new pair before doing anything else
+  with it, and names and adopts that pair as it would any kept login. It does
+  so only while nothing else can hold the login or the login after it: no
+  Claude Code login store holds it or a login nobody has named, no stored
+  login matches it, no other unnamed kept login may be newer, no login has
+  been named since its refresh window opened, and, where Claude Code keeps
+  its login in the macOS keychain, no Claude Code process that started
+  before it was kept is still running, since a session caches the keychain
+  item and can refresh from memory. Until then it holds every stored login
+  whose token has run out, as an unnamed kept login does. A refresh whose
+  answer is lost, that meets a server error, or that the token endpoint
+  refuses as spent, is never retried; only one that never connected, or was
+  refused before anything rotated (429, 503, another client error), is.
+  `ccdad doctor` gains a `kept-logins` row: how many logins are kept, how
+  long ago, and what each is waiting for, with no token printed. Pinned by
+  `TestAnExpiredKeptLoginNothingHoldsIsRefreshedOnceNamedAndAdopted`,
+  `TestTheRefreshedPairIsKeptBeforeItIsNamed`,
+  `TestAnExpiredKeptLoginIsNotRefreshedWhileSomethingMayHoldIt`,
+  `TestANamingRulesOutTheRefreshOfAKeptLoginItMayCarryOn`,
+  `TestAKeptLoginsFailedRefreshIsRetriedOnlyWhenNothingWasSpent`,
+  `TestATickRecoversAKeptLoginWhoseAccessTokenExpired`,
+  `TestSwitchRecoversAKeptLoginWhoseAccessTokenExpired` and
+  `TestDoctorReportsKeptLoginsWithoutTheirTokens`.
+
 ## [0.32.0] — 2026-12-17
 
 Running Claude Code sessions stop dying "OAuth session expired" seconds after

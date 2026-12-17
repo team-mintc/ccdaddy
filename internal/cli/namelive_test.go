@@ -1,12 +1,17 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -229,4 +234,136 @@ func TestSwitchRefusesToWriteOverALoginItCanNeitherNameNorKeep(t *testing.T) {
 	if got := liveFileNow(t); !strings.Contains(got, "RT-uuid-a-1") {
 		t.Fatalf("the login was written over:\n%s", got)
 	}
+}
+
+// stubRefreshKept has refresh stand in for the token endpoint when a command
+// refreshes a kept login. Nil is an endpoint no test expects to reach: the
+// call is an error in the test.
+func stubRefreshKept(t *testing.T, refresh func(context.Context, cclink.Blob) (cclink.Blob, error)) {
+	t.Helper()
+	if refresh == nil {
+		refresh = func(context.Context, cclink.Blob) (cclink.Blob, error) {
+			t.Error("a kept login was refreshed in a test that did not describe the token endpoint")
+			return nil, errors.New("the token endpoint is not stubbed")
+		}
+	}
+	saved := refreshKept
+	t.Cleanup(func() { refreshKept = saved })
+	refreshKept = refresh
+}
+
+// expiringLogin is liveLoginWithBearer expiring at exp.
+func expiringLogin(rt string, exp time.Time) cclink.Blob {
+	var b cclink.Blob
+	raw := `{"claudeAiOauth":{"accessToken":"AT-` + rt + `","refreshToken":"` + rt + `","expiresAt":` +
+		strconv.FormatInt(exp.UnixMilli(), 10) + `,"scopes":["user:inference","user:profile"]}}`
+	if err := json.Unmarshal([]byte(raw), &b); err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// A login an earlier switch kept, whose access token expired before anything
+// named it -- no daemon ran -- cannot be asked about any more, and it is a's
+// live grant: a's stored refresh token is the one its refresh spent. The next
+// switch refreshes it once, names the new pair, adopts it, and goes ahead
+// with a's login being the one it adopted.
+func TestSwitchRecoversAKeptLoginWhoseAccessTokenExpired(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	seedAccount(t, "uuid-a", "a@example.com")
+	seedAccount(t, "uuid-b", "b@example.com")
+	recordLive(t, "uuid-b")
+	writeLiveFile(t, `{"claudeAiOauth":{"accessToken":"AT","refreshToken":"RT-uuid-b","scopes":["user:inference","user:profile"]}}`)
+	if _, _, err := store.KeepLogin(expiringLogin("RT-uuid-a-1", time.Now().Add(-time.Hour)),
+		&store.KeptBy{Active: "uuid-a"}); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := 0
+	stubRefreshKept(t, func(_ context.Context, login cclink.Blob) (cclink.Blob, error) {
+		refreshed++
+		if got := cclink.LoginIdentity(login); got != "refresh:RT-uuid-a-1" {
+			t.Errorf("refreshed %q, want the kept login", got)
+		}
+		return expiringLogin("RT-uuid-a-2", time.Now().Add(8*time.Hour)), nil
+	})
+	profileSays(t, "RT-uuid-a-2", "uuid-a")
+
+	code, _, stderr, top := runRoot(t, "switch", "a@example.com")
+	if code != ExitOK {
+		t.Fatalf("switch a = %d (%s):\n%s", code, top, stderr)
+	}
+	if refreshed != 1 {
+		t.Fatalf("the kept login was refreshed %d times, want once", refreshed)
+	}
+	if got := storedRefreshOf(t, "uuid-a"); got != "refresh:RT-uuid-a-2" {
+		t.Fatalf("a stores %q, want the kept login's refreshed pair", got)
+	}
+	if got := liveFileNow(t); !strings.Contains(got, "RT-uuid-a-2") {
+		t.Fatalf("the switch installed something other than the recovered login:\n%s", got)
+	}
+	if kept := keptLogins(t); len(kept) != 0 {
+		t.Errorf("a recovered login is still kept: %d", len(kept))
+	}
+	if !strings.Contains(stderr, "refreshed a login ccdad kept") {
+		t.Errorf("the refresh of a kept login was not said:\n%s", stderr)
+	}
+}
+
+// The kept-logins row says how many logins are kept, how long ago, and what
+// each is waiting for -- and prints no token.
+func TestDoctorReportsKeptLoginsWithoutTheirTokens(t *testing.T) {
+	isolate(t)
+	seedAccount(t, "uuid-a", "a@example.com")
+	root := os.Getenv("CCDAD_HOME")
+	now := time.Now()
+
+	if c := checkKeptLogins(root, true, true, cclink.LoginStores{}, nil, now); c.Level != levelOK {
+		t.Fatalf("with nothing kept the row is %s: %s", c.Level, c.Detail)
+	}
+
+	for _, b := range []cclink.Blob{
+		expiringLogin("RT-fresh", now.Add(time.Hour)),
+		expiringLogin("RT-expired", now.Add(-time.Hour)),
+		expiringLogin("RT-carried", now.Add(-time.Hour)),
+	} {
+		if _, _, err := store.KeepLogin(b, &store.KeptBy{Active: "uuid-a"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.MarkKeptCarried(store.LoginHash("refresh:RT-carried")); err != nil {
+		t.Fatal(err)
+	}
+
+	c := checkKeptLogins(root, true, true, cclink.LoginStores{}, nil, now)
+	if c.Level != levelWarn {
+		t.Fatalf("level = %s, want warn: %s", c.Level, c.Detail)
+	}
+	for _, want := range []string{
+		"3 logins",
+		store.ShortHash(store.LoginHash("refresh:RT-fresh")),
+		"asks the profile endpoint whose it is",
+		"once, to be named",
+		"may be its next generation",
+		"may carry it on",
+	} {
+		if !strings.Contains(c.Detail, want) {
+			t.Errorf("the row does not say %q:\n%s", want, c.Detail)
+		}
+	}
+	for _, secret := range []string{"RT-fresh", "AT-RT", "RT-expired", "RT-carried"} {
+		if strings.Contains(c.Detail, secret) {
+			t.Errorf("the row prints a token (%s):\n%s", secret, c.Detail)
+		}
+	}
+}
+
+// stubSessionsBefore has every question about whether a Claude Code session
+// older than a moment is running answer running: a test never reads the
+// process table of the machine it runs on.
+func stubSessionsBefore(t *testing.T, running bool) {
+	t.Helper()
+	saved := sessionsBefore
+	t.Cleanup(func() { sessionsBefore = saved })
+	sessionsBefore = func(time.Time) (bool, error) { return running, nil }
 }

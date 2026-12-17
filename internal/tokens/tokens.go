@@ -353,17 +353,7 @@ func (s *Source) liveToken(uuid string, stored record) (string, error) {
 // No Claude Code lock is taken at any point: this account is not the live
 // login, so nothing in ~/.claude is being read or written for it.
 func (s *Source) refresh(ctx context.Context, uuid string, rec record) (string, error) {
-	fresh, err := s.Client.Refresh(ctx, oauth.RefreshParams{
-		RefreshToken:     rec.RefreshToken,
-		StoredScopes:     rec.Scopes,
-		SubscriptionType: rec.SubscriptionType,
-		ClientID:         rec.ClientID,
-	})
-	if err != nil {
-		return "", classify(err)
-	}
-
-	updated, err := rec.apply(fresh, s.now())
+	updated, access, err := s.mint(ctx, rec)
 	if err != nil {
 		return "", err
 	}
@@ -375,7 +365,58 @@ func (s *Source) refresh(ctx context.Context, uuid string, rec record) (string, 
 	if serr != nil {
 		return "", serr
 	}
-	return fresh.AccessToken, nil
+	return access, nil
+}
+
+// mint spends rec's refresh token for a new pair and answers rec with the pair
+// folded in, and the new access token. It is the one call to the token
+// endpoint here, for refresh and RefreshKept alike.
+func (s *Source) mint(ctx context.Context, rec record) (json.RawMessage, string, error) {
+	fresh, err := s.Client.Refresh(ctx, oauth.RefreshParams{
+		RefreshToken:     rec.RefreshToken,
+		StoredScopes:     rec.Scopes,
+		SubscriptionType: rec.SubscriptionType,
+		ClientID:         rec.ClientID,
+	})
+	if err != nil {
+		return nil, "", classify(err)
+	}
+	updated, err := rec.apply(fresh, s.now())
+	if err != nil {
+		return nil, "", err
+	}
+	return updated, fresh.AccessToken, nil
+}
+
+// RefreshKept spends the refresh token of a login a `ccdad` command kept
+// before writing over it (store.KeptLogins), and answers the login with the
+// new pair in place of the old -- every other key as it was. It writes
+// nothing: the caller keeps the answer before anything else
+// (store.RecordKeptRefresh), because the token it spent is revoked the moment
+// the endpoint answers.
+//
+// It exists for one purpose, and the caller is what makes it safe: the
+// identity oracle is asked with a login's access token, so a kept login whose
+// access token expired before anything named it can be named again only with
+// a new one (liveowner.Namer.NameKept). The caller refreshes only a login no
+// Claude Code store and no stored login holds (store.KeptRecoveryBlocked), and
+// once (store.ClaimKeptRefresh). A refusal that names the refresh token dead
+// answers ErrRejected, and an outage ErrUnavailable, as AccessToken's do.
+func (s *Source) RefreshKept(ctx context.Context, login cclink.Blob) (cclink.Blob, error) {
+	rec, ok := recordOf(login)
+	if !ok || rec.RefreshToken == "" {
+		return nil, fmt.Errorf("%w: the kept login carries no refresh token", ErrNoOAuthCredential)
+	}
+	updated, _, err := s.mint(ctx, rec)
+	if err != nil {
+		return nil, err
+	}
+	out := cclink.Blob{}
+	for k, v := range login {
+		out[k] = v
+	}
+	out["claudeAiOauth"] = updated
+	return out, nil
 }
 
 // logMint records one spent grant, and whether the store took the replacement.
@@ -736,10 +777,13 @@ func claudeCodeMayHold(st *store.Store, uuid string, rec record, stores cclink.L
 // does hold is a stored login that is not rec any more: a kept login adopted
 // and dropped by another process between the read of rec and this check
 // leaves no kept login behind, only the stored one it became, and rec is then
-// the spent generation. One whose access token has expired holds
-// nothing: the oracle cannot be asked about it any more, so nothing could ever
-// lift the hold. A kept login that cannot be read may be any of these, and is
-// a login that cannot be ruled out.
+// the spent generation. One whose access token has expired holds exactly as
+// long as it can still be recovered -- refreshed once and named -- or its
+// refresh is in flight (store.KeptLogin.Pending, liveowner.Namer.NameKept):
+// that is what lifts the hold. One whose refresh was ruled out, or claimed
+// and never recorded, or that has no usable refresh token holds nothing,
+// since nothing could ever lift the hold. A kept login that cannot be read
+// may be any of these, and is a login that cannot be ruled out.
 func keptMayHold(st *store.Store, uuid string, rec record, oracle store.OracleRecord, now time.Time) (string, bool) {
 	kept, err := store.KeptLogins()
 	if err != nil {
@@ -749,7 +793,7 @@ func keptMayHold(st *store.Store, uuid string, rec record, oracle store.OracleRe
 		return "has stored another login since this call read it", true
 	}
 	for _, k := range kept {
-		if !k.Nameable(now) || isLiveLogin(rec, k.Login) {
+		if !k.Pending(now) || isLiveLogin(rec, k.Login) {
 			continue
 		}
 		if loginOwner(st, k.Login) != "" {

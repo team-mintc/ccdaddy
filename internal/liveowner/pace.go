@@ -51,6 +51,10 @@ func (p *Pace) take(now time.Time) bool {
 	return true
 }
 
+// Take is take for a caller paced like the oracle that is not asking it: a
+// kept login's refresh (Namer.MayRefresh).
+func (p *Pace) Take(now time.Time) bool { return p.take(now) }
+
 // Reset lets the next ask through at once.
 func (p *Pace) Reset() { p.next = time.Time{} }
 
@@ -171,7 +175,7 @@ func (n Namer) Clear(ctx context.Context, s *store.Store, stores cclink.LoginSto
 			c.Unnamed = true
 			continue
 		}
-		if _, _, err := store.KeepLogin(st.login); err != nil {
+		if _, _, err := store.KeepLogin(st.login, &store.KeptBy{Active: s.ActiveUUID()}); err != nil {
 			n.Rec.Logf("could not keep a copy of a login Claude Code holds before writing over it: %v", err)
 			c.Unnamed = true
 			continue

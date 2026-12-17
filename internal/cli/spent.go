@@ -3,12 +3,15 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/provider"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/view"
 )
 
 // spentLoginReason is why a's stored login is not presented, and what lifts
@@ -138,4 +141,108 @@ func checkSpentLogins(root string, usable, accountsUsable bool, stores cclink.Lo
 	}
 	return check{name, levelWarn, "ccdad presents none of these stored logins -- to a refresh, a switch, " +
 		"`ccdad run` or a probe -- and the engine plans around them: " + strings.Join(held, "; ")}
+}
+
+// checkKeptLogins reports the logins a `ccdad` command kept before writing
+// over Claude Code's login because nobody could say whose they were
+// (store.KeptLogins): how many, how long ago, whether each can still be named
+// and what happens to it next. No token is printed: a login is shown by the
+// start of its file name, which is a hash of it.
+//
+// Such a login may be the only copy of a managed account's grant, and while
+// it can still be named -- asked about with its access token, or refreshed
+// once first when that has expired -- no stored login past use is refreshed
+// (tokens.keptMayHold). The daemon and the next `ccdad switch` name it; this
+// row is where a login nothing will ever name is seen at all. A warning while
+// any is kept, and a report rather than a repair, like every row here.
+func checkKeptLogins(root string, usable, accountsUsable bool, stores cclink.LoginStores, storesErr error,
+	now time.Time) check {
+	const name = "kept-logins"
+	if !usable {
+		return check{name, levelSkipped, "there is no store to check"}
+	}
+	if !accountsUsable {
+		return check{name, levelSkipped, noAccountList}
+	}
+	kept, err := store.KeptLoginsAt(root)
+	if err != nil {
+		return check{name, levelFail, fmt.Sprintf("the logins ccdad kept before writing over Claude Code's "+
+			"cannot be read (%v), so no stored login past use is refreshed until they can", err)}
+	}
+	if len(kept) == 0 {
+		return check{name, levelOK, "no login is kept unnamed"}
+	}
+	accounts, err := store.AccountsAt(root)
+	if err != nil {
+		return check{name, levelFail, fmt.Sprintf("the account list cannot be read: %v", err)}
+	}
+	lookup := func(uuid string) (cclink.Blob, error) { return store.CredentialsAt(root, uuid) }
+	rec := store.LoadOracleRecord()
+	var lines []string
+	for _, k := range kept {
+		// A file written a moment after now was read, or under a clock that
+		// stepped back, is kept now, not "due".
+		age := max(now.Sub(k.KeptAt), 0)
+		lines = append(lines, fmt.Sprintf("%s, kept %s ago: %s", store.ShortHash(k.Hash),
+			view.HumanDuration(age), keptLoginState(k, kept, stores, storesErr, accounts, lookup, rec, now)))
+	}
+	return check{name, levelWarn, fmt.Sprintf(
+		"%d login%s ccdad kept before writing over Claude Code's, because nobody could say whose %s, "+
+			"%s in %s: %s",
+		len(kept), plural(len(kept), "", "s"), plural(len(kept), "it was", "they were"),
+		plural(len(kept), "is", "are"), filepath.Join(root, store.KeptLoginsDir), strings.Join(lines, "; "))}
+}
+
+// keptLoginState is what a kept login is waiting for, in the words of the
+// kept-logins row. It never suggests deleting a login that still holds
+// (store.KeptLogin.Pending), or whose refresh may be in flight.
+func keptLoginState(k store.KeptLogin, kept []store.KeptLogin, stores cclink.LoginStores, storesErr error,
+	accounts []store.Account, lookup func(string) (cclink.Blob, error), rec store.OracleRecord, now time.Time) string {
+	const holds = "; until then no stored login past use is refreshed"
+	if owner, ev := store.OwnerByEvidence(cclink.LoginIdentity(k.Login), accounts, lookup); ev != store.NoEvidence {
+		return fmt.Sprintf("%s stores it now; the next pass drops this copy", owner.Label())
+	}
+	if uuid, ok := rec.NamedLogin(k.Hash); ok {
+		if uuid == "" {
+			return "the profile endpoint named it as an account ccdad does not manage; the next pass drops it"
+		}
+		who := uuid
+		for _, a := range accounts {
+			if a.UUID == uuid {
+				who = a.Label()
+			}
+		}
+		return fmt.Sprintf("the profile endpoint named it as %s's and storing it failed; the next pass "+
+			"stores it", who)
+	}
+	if k.Nameable(now) {
+		return "unnamed; the daemon or the next `ccdad switch` asks the profile endpoint whose it is" + holds
+	}
+	switch {
+	case k.Recovery == store.RecoveryRefreshed:
+		return fmt.Sprintf("refreshed, and kept again as %s; the next pass drops this copy",
+			store.ShortHash(k.Successor))
+	case k.InFlight(now):
+		return "its access token has expired, and a refresh of it, to name it, is in flight" + holds
+	case k.Recovery == store.RecoveryStarted:
+		return "a refresh of it was started and its outcome never recorded, so it is never refreshed again " +
+			"and holds nothing; if an account has lost its login since, log in to it again with `ccdad add " +
+			"claude`. The file can then be deleted"
+	case k.Recovery == store.RecoveryCarried:
+		return "its access token has expired, and a login named since it was kept may carry it on, so it " +
+			"is not refreshed and holds nothing. The file can be deleted once every account still has its login"
+	case k.Recovery == store.RecoveryRejected:
+		return "its access token has expired, and the token endpoint refused its refresh token as spent, so " +
+			"nothing can recover it and it holds nothing. The file can be deleted"
+	case !k.Recoverable(now):
+		return "its access token has expired and it carries no refresh token that can still be used, so " +
+			"nothing can name it; it holds nothing, and the file can be deleted"
+	}
+	if why := store.KeptRecoveryBlocked(k, kept, stores, storesErr, accounts, lookup, rec,
+		sessionsBefore, now); why != "" {
+		return "its access token has expired; it is refreshed once, to be named, as soon as nothing else " +
+			"may hold it, and now " + why + holds
+	}
+	return "its access token has expired; the daemon or the next `ccdad switch` refreshes it once, to be " +
+		"named" + holds
 }

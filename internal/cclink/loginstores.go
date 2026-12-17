@@ -156,6 +156,22 @@ func AccessToken(b Blob) (string, bool) {
 	return payload.AccessToken, true
 }
 
+// RefreshToken is the refresh token in a blob's login, and whether it has
+// one.
+func RefreshToken(b Blob) (string, bool) {
+	raw, ok := b["claudeAiOauth"]
+	if !ok {
+		return "", false
+	}
+	var payload struct {
+		RefreshToken string `json:"refreshToken"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.RefreshToken == "" {
+		return "", false
+	}
+	return payload.RefreshToken, true
+}
+
 // LoginExpiry is when a blob's login expires, and whether it says. It is the
 // evidence of WHICH of two logins was issued later: Claude Code's grants all
 // last as long, so the later expiry is the later issue.

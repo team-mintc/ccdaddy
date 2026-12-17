@@ -93,6 +93,11 @@ func isolate(t *testing.T) string {
 	// that means to describe a machine with a browser calls stubEnvironment.
 	stubEnvironment(t, false, false)
 
+	// The token endpoint, for a kept login's one refresh: a test that does not
+	// describe it must not reach the real one (stubRefreshKept).
+	stubRefreshKept(t, nil)
+	stubSessionsBefore(t, false)
+
 	// Claude Code's auth environment is cleared for the same reason the
 	// filesystem is sandboxed. ccdad's attribution reads every one of these to
 	// decide which credential a session will use, so a developer who exports

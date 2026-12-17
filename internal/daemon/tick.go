@@ -95,6 +95,11 @@ type Engine struct {
 	// unnameable login reads as unresolved, which stands the swap down — the
 	// safe direction, and the one a test gets by default.
 	ResolveOwner func(ctx context.Context, accessToken string) (string, error)
+	// RefreshKept spends the refresh token of a login a command kept before
+	// writing over it, once its access token expired unnamed, so the oracle
+	// can be asked about it (liveowner.Namer.NameKept). Nil means such a login
+	// is left where it is, which is the direction a test gets by default.
+	RefreshKept func(ctx context.Context, login cclink.Blob) (cclink.Blob, error)
 	// SpawnProbe starts one probe and returns without waiting for it. It is a
 	// func for the same reason the two above are: starting a process is the
 	// thing a test in this package cannot arrange. Nil means the package's own
@@ -222,6 +227,9 @@ type Engine struct {
 	// The stand-down it belongs to is reached at 1 Hz and the ask behind it is
 	// a network call carrying the live login's own bearer.
 	pace liveowner.Pace
+	// keptPace holds a kept login's refresh to one try per
+	// liveowner.MinAskInterval (namer).
+	keptPace liveowner.Pace
 
 	// src is the token source the seams above were taken from, kept only so
 	// AttachLog can reach its Log field -- it was discarded before, so the one
@@ -318,6 +326,7 @@ func NewEngine() *Engine {
 		AccessToken:  src.AccessToken,
 		Freshen:      src.Freshen,
 		ResolveOwner: liveowner.OwnerResolver(profiles),
+		RefreshKept:  src.RefreshKept,
 		FetchUsage:   client.FetchUsage,
 		FetchProfile: profiles.FetchProfile,
 		Rand:         rand.Float64,

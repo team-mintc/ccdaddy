@@ -290,6 +290,7 @@ func runChecks() []check {
 		checkKeychain(liveErr),
 		checkLoginSplit(root, storeUsable, accountsUsable, stores, storesErr),
 		checkSpentLogins(root, storeUsable, accountsUsable, stores, storesErr),
+		checkKeptLogins(root, storeUsable, accountsUsable, stores, storesErr, time.Now()),
 		checkEnvironment(),
 		checkAPIKey(cfg, cfgErr),
 		checkOAuthSource(live, liveErr, liveSource),

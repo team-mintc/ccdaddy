@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -106,6 +107,12 @@ func (k TokenErrorKind) String() string {
 type TokenError struct {
 	Kind   TokenErrorKind
 	Status int
+	// Unsent is a transport failure that happened before any connection to
+	// the endpoint was made -- the name did not resolve, or the dial failed
+	// -- so the request provably never reached it. Every other transport
+	// failure may have reached it, and a refresh that did has spent the
+	// refresh token whether or not the answer came back.
+	Unsent bool
 }
 
 func (e *TokenError) Error() string {
@@ -351,7 +358,7 @@ func (c *Client) post(ctx context.Context, body map[string]string) (*TokenRespon
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &TokenError{Kind: TokenErrorTransport}
+		return nil, &TokenError{Kind: TokenErrorTransport, Unsent: neverConnected(err)}
 	}
 	defer res.Body.Close()
 
@@ -384,6 +391,17 @@ func (c *Client) post(ctx context.Context, body map[string]string) (*TokenRespon
 		return nil, fmt.Errorf("the token endpoint returned no access token")
 	}
 	return &out, nil
+}
+
+// neverConnected reports whether a request failed before any connection to
+// the endpoint existed: a name that did not resolve, or a dial that failed.
+func neverConnected(err error) bool {
+	var dns *net.DNSError
+	if errors.As(err, &dns) {
+		return true
+	}
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
 
 // wireErrorCode extracts the RFC 6749 error code from a failure body, mapping

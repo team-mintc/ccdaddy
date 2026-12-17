@@ -19,13 +19,17 @@ package liveowner
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/identity"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/tokens"
 )
 
 // Verdict is what naming a login established.
@@ -293,6 +297,29 @@ type Namer struct {
 	Remember func(loginIdentity, uuid string)
 	// Rec is where what a naming establishes goes.
 	Rec Recorder
+	// Now is the clock. Nil is time.Now.
+	Now func() time.Time
+	// Refresh spends a kept login's refresh token for a new pair
+	// (tokens.Source.RefreshKept), Stores reads Claude Code's login stores
+	// (cclink.ReadLoginStores), and SessionsBefore says whether a Claude Code
+	// process that started before a time is still running
+	// (ccactivity.StartedBefore): what NameKept needs to recover a kept login
+	// whose access token expired before it was named
+	// (store.KeptRecoveryBlocked). Recovery happens only when Refresh and
+	// Stores are set; a nil either leaves such a login where it is.
+	Refresh        func(ctx context.Context, login cclink.Blob) (cclink.Blob, error)
+	Stores         func() (cclink.LoginStores, error)
+	SessionsBefore func(t time.Time) (bool, error)
+	// MayRefresh is asked before a refresh is claimed, and is where a caller
+	// bounds how often the token endpoint is tried. Nil always may.
+	MayRefresh func() bool
+}
+
+func (n Namer) now() time.Time {
+	if n.Now != nil {
+		return n.Now()
+	}
+	return time.Now()
 }
 
 // Name names one login and adopts it when it is a managed account's newer
@@ -319,6 +346,11 @@ func (n Namer) Name(ctx context.Context, s *store.Store, login cclink.Blob) (sto
 			return store.Account{}, Unresolved
 		}
 	}
+	// Before the adoption, not after: an adopted login is matched by its
+	// stored record from then on and never named again, so a process that
+	// died between the two would leave the kept login it may carry on
+	// unmarked for good.
+	carryKept(login, n.now(), n.Rec)
 	owner, v := Adopt(s, login, uuid, n.Rec)
 	// From either source: a naming Known found in a record rather than in the
 	// caller's memory has to reach that memory too, or whatever reads the
@@ -327,6 +359,55 @@ func (n Namer) Name(ctx context.Context, s *store.Store, login cclink.Blob) (sto
 		n.Remember(id, owner.UUID)
 	}
 	return owner, v
+}
+
+// carryKept marks every kept login this naming may have carried on
+// (store.MarkKeptCarried), so its one refresh never happens: login, just
+// named, may be the next generation of a login kept before it, minted by a
+// Claude Code session that still had the kept one -- a session caches the
+// keychain item, and refreshes with the refresh token it holds in memory --
+// and then the kept login's refresh token is spent, and presenting it may
+// revoke the login that spent it.
+//
+// Whose account the naming says is no evidence either way: whose the kept
+// login is, is what nobody could say. What is evidence is WHEN: Claude Code
+// refreshes a login only inside its five-minute window before expiry
+// (cclink.SelfRefreshThreshold), or on a 401 once its access token is
+// revoked, which only a refresh of that same login does. So nothing can have
+// carried a kept login on before its window opens, and a naming before then
+// leaves it alone -- which is what keeps the logins Claude Code mints for the
+// account a switch installed, every few hours, from ruling out every
+// recovery. A kept login that says no expiry has no window to wait for, and
+// a pair ccdad minted itself was never in a store or a session.
+func carryKept(login cclink.Blob, now time.Time, rec Recorder) {
+	kept, err := store.KeptLogins()
+	if err != nil {
+		// NameKept reads the same list before it refreshes anything, so
+		// nothing is refreshed while it cannot be read; said, because a read
+		// that fails now and succeeds later leaves this naming unmarked.
+		rec.Logf("could not read the logins ccdad kept, to mark those a login named now may carry on: %v", err)
+		return
+	}
+	hash := store.LoginHash(cclink.LoginIdentity(login))
+	for _, k := range kept {
+		if k.Hash == hash || k.Recovery != store.RecoveryNone || (k.By != nil && k.By.Minted > 0) {
+			continue
+		}
+		if at, ok := cclink.LoginExpiry(k.Login); ok && now.Before(at.Add(-cclink.SelfRefreshThreshold)) {
+			continue
+		}
+		// Nor can a login issued before k's window opened -- one named long
+		// ago and seen again -- be one: grants all last as long, so its
+		// expiry is earlier than k's by at least the window.
+		if exp, ok := cclink.LoginExpiry(login); ok {
+			if at, kok := cclink.LoginExpiry(k.Login); kok && exp.Before(at.Add(-cclink.SelfRefreshThreshold)) {
+				continue
+			}
+		}
+		if err := store.MarkKeptCarried(k.Hash); err != nil {
+			rec.Logf("could not mark a kept login as one a later login may carry on: %v", err)
+		}
+	}
 }
 
 // NameStores names every login in Claude Code's stores that view could not
@@ -374,13 +455,19 @@ func (n Namer) NameStores(ctx context.Context, s *store.Store, stores cclink.Log
 // oracle could not name.
 //
 // A kept login whose access token has expired cannot be named by asking any
-// more -- the oracle is asked with that token -- so it is no longer asked
-// about, and it stops holding stale stored logins (tokens.keptMayHold), which
-// nothing could otherwise ever lift. It is NOT dropped: it may still be the
-// only copy of a managed account's grant, and the file is what is left to
-// recover it from. Unless it is named already (Known): the oracle said whose
-// it is and storing it failed, so it is adopted again with no ask, however
-// old its access token.
+// more -- the oracle is asked with that token -- and it may still be the only
+// copy of a managed account's grant, whose stored refresh token is the one
+// that login's own refresh spent. So it is RECOVERED: refreshed once
+// (Namer.Refresh), while nothing else can be holding it or the generation
+// after it (store.KeptRecoveryBlocked), the new pair kept before anything else
+// is done with it (store.RecordKeptRefresh), and that pair named and adopted
+// as any kept login is. Until then it holds stale stored logins as an unnamed
+// kept login does (tokens.keptMayHold). One whose refresh was ruled out -- a
+// later login may carry it on, the token endpoint calls it spent, or a
+// refresh was claimed and its outcome never recorded -- stays, holds nothing,
+// and is `ccdad doctor`'s to show. Unless it is named already: the oracle
+// said whose it is and storing it failed, so it is adopted again with no ask
+// and no refresh, however old its access token.
 //
 // It reports whether it adopted, or named and failed to store, a managed
 // account's newer login: the stored logins changed under whatever the caller
@@ -392,31 +479,202 @@ func (n Namer) NameKept(ctx context.Context, s *store.Store, now time.Time) (nam
 		return false
 	}
 	for _, k := range kept {
-		settled := false
 		// Asked afresh for each: an adoption a moment ago changed what the
 		// store holds.
 		id := cclink.LoginIdentity(k.Login)
-		if _, ev := store.OwnerByEvidence(id, s.Accounts(), s.Credentials); ev != store.NoEvidence {
-			settled = true
-		} else {
-			// One that cannot be asked about any more is named from what is
-			// known, or left where it is: see above. Known is consulted once,
-			// inside Name -- a caller's Known may spend a retry of a failed
-			// adoption (Pace.Known), and asking it first only to decide
-			// whether to ask spent the retry before the adoption it was for.
-			m := n
-			if !k.Nameable(now) {
-				m.Ask = nil
-			}
-			_, v := m.Name(ctx, s, k.Login)
-			named = named || v == Adopted || v == AdoptFailed
-			settled = v.Resolved()
+		_, ev := store.OwnerByEvidence(id, s.Accounts(), s.Credentials)
+		if ev != store.NoEvidence || k.Recovery == store.RecoveryRefreshed {
+			// Settled by local evidence, or refreshed and its successor kept
+			// by a pass interrupted before it dropped this one.
+			n.drop(k.Hash)
+			continue
 		}
-		if settled {
-			if err := store.DropKeptLogin(k.Hash); err != nil {
-				n.Rec.Logf("could not drop a kept login that is settled: %v", err)
+		// Named already, in this process's memory or the record every
+		// process reads. The record is read here as well as through Known,
+		// which may hold its answer back to bound how often a failed adoption
+		// is retried: held back is not unnamed, and an unnamed login past its
+		// expiry is the one that is refreshed.
+		_, known := n.Rec.Record().NamedLogin(k.Hash)
+		if !known && n.Known != nil {
+			_, known = n.Known(id)
+		}
+		orig, persisted := k.Hash, true
+		if !known && !k.Nameable(now) {
+			var ok bool
+			if k, persisted, ok = n.recover(ctx, s, k, kept, now); !ok {
+				continue
 			}
+		}
+		// One that still cannot be asked about is named from what is known,
+		// with no ask: its access token would only spend the pace. Known is
+		// consulted once more, inside Name -- above it was asked only when
+		// the record does not name the login, which costs no retry of a
+		// failed adoption (Pace.Known).
+		m := n
+		if !k.Nameable(now) {
+			m.Ask = nil
+		}
+		_, v := m.Name(ctx, s, k.Login)
+		named = named || v == Adopted || v == AdoptFailed
+		switch {
+		case v.Resolved():
+			n.drop(k.Hash)
+			if orig != k.Hash {
+				// A pair named from memory, its predecessor still on disk
+				// with the claim it was refreshed under.
+				n.drop(orig)
+			}
+		case !persisted:
+			// Unresolved, or named and not stored: the pair is in this
+			// process's memory alone, and its predecessor is spent.
+			n.Rec.Logf("the login ccdad refreshed to name a kept login (%s) is held nowhere: it could not be "+
+				"kept, and the profile endpoint has not said whose it is", store.ShortHash(orig))
 		}
 	}
 	return named
+}
+
+func (n Namer) drop(hash string) {
+	if err := store.DropKeptLogin(hash); err != nil {
+		n.Rec.Logf("could not drop a kept login that is settled: %v", err)
+	}
+}
+
+// recover refreshes k once and answers the kept login that refresh minted,
+// whether it is on disk, and whether there is one to name.
+//
+// The claim stands -- the login is never refreshed again -- unless the token
+// endpoint provably did not spend the refresh token (spentNothing). A request that connected and lost its answer, or was cancelled, or
+// came back as a body that does not parse, may have spent it, and presenting
+// it again could revoke the pair the lost answer carried.
+func (n Namer) recover(ctx context.Context, s *store.Store, k store.KeptLogin, kept []store.KeptLogin,
+	now time.Time) (store.KeptLogin, bool, bool) {
+	if n.Refresh == nil || n.Stores == nil || !k.Recoverable(now) {
+		return k, false, false
+	}
+	// Before the stores are read and the process table is: both cost a
+	// process, and a login that stays blocked is asked about on every pass.
+	if n.MayRefresh != nil && !n.MayRefresh() {
+		return k, false, false
+	}
+	// The stores FIRST, the kept logins after: a command keeps a login before
+	// it writes over the store holding it, so a login read in neither is one
+	// written after both reads. The list the pass started from may be older
+	// than another command's keep.
+	stores, storesErr := n.Stores()
+	kept, err := store.KeptLogins()
+	if err != nil {
+		return k, false, false
+	}
+	current := false
+	for _, cur := range kept {
+		if cur.Hash == k.Hash && cur.Recovery == store.RecoveryNone {
+			current = true
+		}
+	}
+	if !current || store.KeptRecoveryBlocked(k, kept, stores, storesErr, s.Accounts(), s.Credentials,
+		n.Rec.Record(), n.SessionsBefore, now) != "" {
+		return k, false, false
+	}
+	claimed, err := store.ClaimKeptRefresh(k.Hash)
+	if err != nil {
+		n.Rec.Logf("could not claim the refresh of a kept login (%s): %v", store.ShortHash(k.Hash), err)
+	}
+	if !claimed {
+		return k, false, false
+	}
+	// The claim is against the file as it is now; so is the decision. A
+	// process that refreshed it and was handed the same refresh token back
+	// kept the pair in this very file and gave the claim up.
+	if !stillRecoverable(k, now) {
+		if rerr := store.ReleaseKeptRefresh(k.Hash); rerr != nil {
+			n.Rec.Logf("could not release the refresh of a kept login (%s): %v", store.ShortHash(k.Hash), rerr)
+		}
+		return k, false, false
+	}
+	fresh, err := n.Refresh(ctx, k.Login)
+	if err != nil {
+		n.refreshFailed(k, kept, err)
+		return k, false, false
+	}
+	next := store.KeptLogin{Hash: store.LoginHash(cclink.LoginIdentity(fresh)), Login: fresh}
+	path, err := store.RecordKeptRefresh(k, fresh)
+	if err != nil {
+		n.Rec.Logf("refreshed a login ccdad kept before writing over it (%s; not the live login), but could "+
+			"not keep the new pair: %v; naming it from memory", store.ShortHash(k.Hash), err)
+		return next, false, true
+	}
+	n.Rec.Logf("refreshed a login ccdad kept before writing over it (%s; not the live login, and held "+
+		"nowhere else) so the profile endpoint can say whose it is: the new pair is kept at %s",
+		store.ShortHash(k.Hash), path)
+	return next, true, true
+}
+
+// spentNothing reports whether a token-endpoint failure provably left the
+// refresh token unspent: the request never connected, or the endpoint refused
+// it in a way it answers before rotating anything -- a refused scope set, a
+// rate limit or an unavailable service (429, 503), or any other client error
+// that is not a dead grant. A server error (500, 502, 504 and the rest of 5xx)
+// may come from a proxy after the request was forwarded, or from the endpoint
+// after it rotated, so it may have spent the token, and is treated as a lost
+// answer.
+func spentNothing(te *oauth.TokenError) bool {
+	switch {
+	case te.Unsent, te.Kind == oauth.TokenErrorInvalidScope:
+		return true
+	case te.Kind != oauth.TokenErrorStatus:
+		return false
+	case te.Status == http.StatusTooManyRequests, te.Status == http.StatusServiceUnavailable:
+		return true
+	}
+	return te.Status >= 400 && te.Status < 500
+}
+
+// stillRecoverable reports whether k, read again now under this process's
+// claim, is still the login listed and still one to refresh.
+func stillRecoverable(k store.KeptLogin, now time.Time) bool {
+	kept, err := store.KeptLogins()
+	if err != nil {
+		return false
+	}
+	for _, cur := range kept {
+		if cur.Hash == k.Hash {
+			cur.Recovery = store.RecoveryNone // the claim is this process's own
+			return cclink.LoginIdentity(cur.Login) == cclink.LoginIdentity(k.Login) &&
+				!cur.Nameable(now) && cur.Recoverable(now)
+		}
+	}
+	return false
+}
+
+// refreshFailed settles a claimed refresh that did not mint a pair.
+func (n Namer) refreshFailed(k store.KeptLogin, kept []store.KeptLogin, err error) {
+	short := store.ShortHash(k.Hash)
+	var te *oauth.TokenError
+	isToken := errors.As(err, &te)
+	switch {
+	case errors.Is(err, tokens.ErrRejected):
+		// Somebody spent it: the generation after it is somewhere, and any
+		// other kept login may be that generation's ancestor too.
+		n.Rec.Logf("a login ccdad kept before writing over it (%s) expired before anything named it, and the "+
+			"token endpoint refuses its refresh token as spent: nothing can recover it", short)
+		if merr := store.MarkKeptRejected(k.Hash); merr != nil {
+			n.Rec.Logf("could not record that a kept login's refresh token is spent (%s): %v", short, merr)
+		}
+		for _, j := range kept {
+			if j.Hash != k.Hash && j.Recovery == store.RecoveryNone && (j.By == nil || j.By.Minted == 0) {
+				if merr := store.MarkKeptCarried(j.Hash); merr != nil {
+					n.Rec.Logf("could not mark a kept login as one a later login may carry on: %v", merr)
+				}
+			}
+		}
+	case isToken && spentNothing(te):
+		// Spent nothing: the next pass tries again.
+		if rerr := store.ReleaseKeptRefresh(k.Hash); rerr != nil {
+			n.Rec.Logf("could not release the refresh of a kept login (%s): %v", short, rerr)
+		}
+	default:
+		n.Rec.Logf("the refresh of a login ccdad kept before writing over it (%s) failed after the token "+
+			"endpoint may have answered (%v); it is not refreshed again, since its refresh token may be spent", short, err)
+	}
 }

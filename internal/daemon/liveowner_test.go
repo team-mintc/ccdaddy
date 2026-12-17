@@ -3,13 +3,18 @@ package daemon
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/cclink/cclinktest"
+	"github.com/team-mintc/ccdaddy/internal/liveowner"
+	"github.com/team-mintc/ccdaddy/internal/oauth"
 	"github.com/team-mintc/ccdaddy/internal/store"
+	"github.com/team-mintc/ccdaddy/internal/tokens"
 )
 
 // Claude Code owns the live login's grant and refreshes it itself, so the
@@ -133,7 +138,7 @@ func TestATickAdoptsALoginACommandKeptBeforeWritingOverIt(t *testing.T) {
 	writeLiveLoginRT(t, "RT-u-2", tickEpoch.Add(8*time.Hour))
 	var kept cclink.Blob
 	mustUnmarshal(t, blobExpiring("RT-u-1-rotated", tickEpoch.Add(16*time.Hour)), &kept)
-	if _, _, err := store.KeepLogin(kept); err != nil {
+	if _, _, err := store.KeepLogin(kept, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,5 +165,101 @@ func TestATickAdoptsALoginACommandKeptBeforeWritingOverIt(t *testing.T) {
 	}
 	if asked != 1 {
 		t.Fatalf("the oracle was asked %d times, want once", asked)
+	}
+}
+
+// A kept login whose access token expired before the daemon could name it
+// cannot be asked about any more. With nothing else holding it, the daemon
+// refreshes it once -- through RefreshKept, held to the oracle's interval --
+// names the new pair, and adopts it: the account's stored refresh token is
+// the one the kept login's own refresh spent, so this is its live grant.
+func TestATickRecoversAKeptLoginWhoseAccessTokenExpired(t *testing.T) {
+	isolateEngine(t)
+	// u-1 stores the login the kept one's refresh spent: older, and expired.
+	seedAccountExpiring(t, "u-1", "org-1", tickEpoch.Add(-9*time.Hour))
+	seedAccount(t, "u-2", "org-2")
+	writeLiveLoginRT(t, "RT-u-2", tickEpoch.Add(8*time.Hour))
+	var kept cclink.Blob
+	mustUnmarshal(t, blobExpiring("RT-u-1-rotated", tickEpoch.Add(-time.Minute)), &kept)
+	if _, _, err := store.KeepLogin(kept, &store.KeptBy{Active: "u-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, fetch := usageByToken("u-2")
+	defer srv.Close()
+	e := engineFor(t, tokensAreFine, fetch)
+	e.ResolveOwner = func(_ context.Context, token string) (string, error) {
+		if token != "AT-RT-u-1-recovered" {
+			return "", errors.New("unauthorized")
+		}
+		return "u-1", nil
+	}
+	saved := sessionsStartedBefore
+	t.Cleanup(func() { sessionsStartedBefore = saved })
+	sessionsStartedBefore = func(time.Time, time.Time) (bool, error) { return false, nil }
+	refreshed := 0
+	e.RefreshKept = func(_ context.Context, login cclink.Blob) (cclink.Blob, error) {
+		refreshed++
+		var fresh cclink.Blob
+		mustUnmarshal(t, blobExpiring("RT-u-1-recovered", tickEpoch.Add(8*time.Hour)), &fresh)
+		return fresh, nil
+	}
+
+	tick(t, e)
+	tick(t, e)
+
+	creds, err := openEngineStore(t).Credentials("u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cclink.LoginIdentity(creds); got != "refresh:RT-u-1-recovered" {
+		t.Fatalf("u-1 stores %q, want the kept login's refreshed pair", got)
+	}
+	if left, err := store.KeptLogins(); err != nil || len(left) != 0 {
+		t.Fatalf("still kept after it was adopted: %d (%v)", len(left), err)
+	}
+	if refreshed != 1 {
+		t.Fatalf("refreshed %d times, want once", refreshed)
+	}
+}
+
+// A kept login's refresh is tried at most once per liveowner.MinAskInterval:
+// a tick turns once a second, and the case that repeats is a token endpoint
+// that cannot be reached, which leaves the login to be tried again.
+func TestATickTriesAKeptLoginsRefreshOncePerInterval(t *testing.T) {
+	isolateEngine(t)
+	seedAccountExpiring(t, "u-1", "org-1", tickEpoch.Add(-9*time.Hour))
+	seedAccount(t, "u-2", "org-2")
+	writeLiveLoginRT(t, "RT-u-2", tickEpoch.Add(8*time.Hour))
+	var kept cclink.Blob
+	mustUnmarshal(t, blobExpiring("RT-u-1-rotated", tickEpoch.Add(-time.Minute)), &kept)
+	if _, _, err := store.KeepLogin(kept, &store.KeptBy{Active: "u-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	srv, fetch := usageByToken("u-2")
+	defer srv.Close()
+	e := engineFor(t, tokensAreFine, fetch)
+	now := tickEpoch
+	e.Now = func() time.Time { return now }
+	saved := sessionsStartedBefore
+	t.Cleanup(func() { sessionsStartedBefore = saved })
+	sessionsStartedBefore = func(time.Time, time.Time) (bool, error) { return false, nil }
+	tried := 0
+	e.RefreshKept = func(context.Context, cclink.Blob) (cclink.Blob, error) {
+		tried++
+		return nil, fmt.Errorf("%w: %w", tokens.ErrUnavailable, &oauth.TokenError{Kind: oauth.TokenErrorTransport, Unsent: true})
+	}
+
+	tick(t, e)
+	now = now.Add(30 * time.Second)
+	tick(t, e)
+	if tried != 1 {
+		t.Fatalf("tried %d times within the interval, want once", tried)
+	}
+	now = now.Add(liveowner.MinAskInterval)
+	tick(t, e)
+	if tried != 2 {
+		t.Fatalf("tried %d times after the interval, want twice", tried)
 	}
 }

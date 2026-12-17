@@ -137,7 +137,7 @@ func TestRunDoesNotSeedAStaleStoredLoginWhileAKeptLoginIsUnnamed(t *testing.T) {
 	isolate(t)
 	suppressAutoStart(t)
 	seedAccountLogin(t, "uuid-chip", "chip@example.com", loginExpiring("RT-uuid-chip", time.Now().Add(-time.Hour)))
-	if _, _, err := store.KeepLogin(loginExpiring("RT-kept", time.Now().Add(7*time.Hour))); err != nil {
+	if _, _, err := store.KeepLogin(loginExpiring("RT-kept", time.Now().Add(7*time.Hour)), nil); err != nil {
 		t.Fatal(err)
 	}
 	calls := stubTokenEndpoint(t, refusedTokenEndpoint)

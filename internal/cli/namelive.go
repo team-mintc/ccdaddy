@@ -7,10 +7,12 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/team-mintc/ccdaddy/internal/ccactivity"
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/liveowner"
 	"github.com/team-mintc/ccdaddy/internal/store"
 	"github.com/team-mintc/ccdaddy/internal/switcher"
+	"github.com/team-mintc/ccdaddy/internal/tokens"
 )
 
 // nameBeforeOverwrite is what a command that writes over Claude Code's login
@@ -51,6 +53,12 @@ func nameBeforeOverwrite(cmd *cobra.Command, s *store.Store) (*switcher.StoresAt
 		Known: func(id string) (string, bool) { return rec.Record().NamedLogin(store.LoginHash(id)) },
 		Ask:   askOnce(liveowner.OwnerResolver(newProfileClient())),
 		Rec:   rec,
+		// A kept login whose access token expired is refreshed once to be
+		// named, here as in the daemon: a command is one pass, so it is tried
+		// at most once per command.
+		Refresh:        refreshKept,
+		Stores:         cclink.ReadLoginStores,
+		SessionsBefore: sessionsBefore,
 	}
 	n.NameKept(cmd.Context(), s, time.Now())
 	stores, err := cclink.ReadLoginStores()
@@ -66,7 +74,7 @@ func nameBeforeOverwrite(cmd *cobra.Command, s *store.Store) (*switcher.StoresAt
 		if _, usable := cclink.AccessToken(login); v.Resolved() || !usable {
 			return
 		}
-		path, created, err := store.KeepLogin(login)
+		path, created, err := store.KeepLogin(login, &store.KeptBy{Active: s.ActiveUUID()})
 		if err != nil {
 			lost = fmt.Errorf("Claude Code holds a login ccdad cannot name yet, and keeping a copy of it "+
 				"failed (%w); not writing over it, because it may be the only copy of a managed account's "+
@@ -87,6 +95,16 @@ func nameBeforeOverwrite(cmd *cobra.Command, s *store.Store) (*switcher.StoresAt
 	at := view.At()
 	return &at, nil
 }
+
+// refreshKept spends a kept login's refresh token (tokens.Source.RefreshKept).
+// It is a var so a test can describe the token endpoint without dialing it.
+var refreshKept = func(ctx context.Context, login cclink.Blob) (cclink.Blob, error) {
+	return tokens.New().RefreshKept(ctx, login)
+}
+
+// sessionsBefore is ccactivity.StartedBefore as of now, as a var so a test
+// can describe which Claude Code sessions are running.
+var sessionsBefore = func(t time.Time) (bool, error) { return ccactivity.StartedBefore(t, time.Now()) }
 
 // askOnce is ask, asked at most once per access token: a login kept a moment
 // ago because the endpoint could not name it is the next thing NameKept asks
