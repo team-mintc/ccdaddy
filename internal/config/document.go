@@ -361,6 +361,8 @@ func coerce(key, value string) (any, error) {
 		return coerceName(key, value, validTheme)
 	case keyTUIGlyphs:
 		return coerceName(key, value, validGlyphs)
+	case keyDesktopMode:
+		return coerceName(key, value, validDesktopMode)
 	}
 	return nil, unknownKey(key)
 }
@@ -486,6 +488,8 @@ func (c Config) Value(key string) (string, error) {
 		return c.TUITheme, nil
 	case keyTUIGlyphs:
 		return c.TUIGlyphs, nil
+	case keyDesktopMode:
+		return c.DesktopMode, nil
 	case keyCreditThreshold:
 		return format(c.CreditThreshold), nil
 	case keyMaxAutoSpend:

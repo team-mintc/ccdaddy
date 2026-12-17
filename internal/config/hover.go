@@ -108,6 +108,7 @@ var hoverHonours = map[string]bool{
 	keyUpdateCheck:                 true,
 	keyTUITheme:                    true,
 	keyTUIGlyphs:                   true,
+	keyDesktopMode:                 true,
 	keyAutoSort:                    true,
 	keyCodexThreshold:              true,
 	keyCodexBinary:                 true,

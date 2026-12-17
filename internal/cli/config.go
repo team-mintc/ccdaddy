@@ -51,6 +51,9 @@ func newConfigCmd() *cobra.Command {
 			"background's darkness for the palette, the console's code page for the glyphs.\n" +
 			"They are keys rather than flags because a terminal is a property of the\n" +
 			"machine, and a flag would have to be retyped on every run.\n\n" +
+			"[desktop] says whether this machine counts as a desktop session. desktop.mode\n" +
+			"takes auto, on or off and defaults to auto, which detects the session; the\n" +
+			"CCDAD_DESKTOP environment variable outranks it. 'ccdad doctor' shows the verdict.\n\n" +
 			"No credential belongs here. This file is plain text and is what people paste\n" +
 			"into a bug report; tokens live in the store's credentials directory.",
 		Args:          usageArgs(cobra.NoArgs),

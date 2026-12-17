@@ -32,6 +32,7 @@ import (
 
 	"github.com/Kweiza/ccdaddy/internal/atomicfile"
 	"github.com/Kweiza/ccdaddy/internal/ccpath"
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 	"github.com/Kweiza/ccdaddy/internal/strategy"
 	"github.com/Kweiza/ccdaddy/internal/usage"
 )
@@ -180,6 +181,11 @@ type Config struct {
 	// resolves against the console's code page and against an environment
 	// variable read once at process start, and the daemon has neither.
 	TUIGlyphs string
+	// DesktopMode is desktop.mode: auto, on or off. It is the word the user
+	// wrote, for the reason TUITheme is one: resolving `auto` means looking at
+	// the session the deciding process runs in, which the daemon that loads
+	// this file must not answer for. internal/desktop.Enabled resolves it.
+	DesktopMode string
 	// AutoSort orders each provider by its nearest known seven-day reset.
 	AutoSort bool
 	// Codex is the [codex] table. See CodexConfig.
@@ -213,6 +219,7 @@ func (c Config) Equal(o Config) bool {
 		c.UpdateCheck == o.UpdateCheck &&
 		c.TUITheme == o.TUITheme &&
 		c.TUIGlyphs == o.TUIGlyphs &&
+		c.DesktopMode == o.DesktopMode &&
 		c.AutoSort == o.AutoSort &&
 		c.Codex == o.Codex &&
 		maps.Equal(c.WindowThreshold, o.WindowThreshold)
@@ -349,6 +356,14 @@ type fileShape struct {
 	// A pointer for the same reason TUI is one: an absent [codex] and a
 	// [codex] that names one key are different documents.
 	Codex *codexFile `toml:"codex"`
+
+	// A pointer for the same reason again: an absent [desktop] and an empty
+	// one both leave desktop.mode at its default.
+	Desktop *desktopFile `toml:"desktop"`
+}
+
+type desktopFile struct {
+	Mode *string `toml:"mode"`
 }
 
 type creditFile struct {
@@ -434,6 +449,11 @@ func Parse(raw []byte) (Config, error) {
 			return Config{}, err
 		}
 		if err := applyString(&cfg.TUIGlyphs, f.TUI.Glyphs, keyTUIGlyphs, validGlyphs); err != nil {
+			return Config{}, err
+		}
+	}
+	if f.Desktop != nil {
+		if err := applyString(&cfg.DesktopMode, f.Desktop.Mode, keyDesktopMode, validDesktopMode); err != nil {
 			return Config{}, err
 		}
 	}
@@ -741,6 +761,16 @@ func parseStrategy(name string) (strategy.Strategy, error) {
 			keyStrategy, FileName, name, joinNames(strategy.StrategyNames()))
 	}
 	return s, nil
+}
+
+// validDesktopMode refuses a desktop.mode this build does not know and names
+// the ones it does. Acceptance is desktop.ParseMode, so the loader and the
+// package that acts on the word share one list.
+func validDesktopMode(v string) error {
+	if _, ok := desktop.ParseMode(v); ok {
+		return nil
+	}
+	return fmt.Errorf("unknown desktop mode %q: one of %s", v, joinNames(desktop.ModeNames()))
 }
 
 func joinNames(names []string) string {

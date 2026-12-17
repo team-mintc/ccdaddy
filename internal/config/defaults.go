@@ -3,6 +3,7 @@ package config
 import (
 	"time"
 
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 	"github.com/Kweiza/ccdaddy/internal/strategy"
 )
 
@@ -98,6 +99,10 @@ func Defaults() Config {
 		UpdateCheck: true,
 		TUITheme:    defaultTUITheme,
 		TUIGlyphs:   defaultTUIGlyphs,
+		// auto, for the reason the two display keys are: the real default
+		// is a measurement of the session, taken by the process that would
+		// show something, and this function has no session to look at.
+		DesktopMode: string(desktop.ModeAuto),
 		Codex: CodexConfig{
 			// The same number as the engine's own default threshold, and
 			// written here rather than taken from strategy for the reason

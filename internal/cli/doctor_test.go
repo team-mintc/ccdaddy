@@ -17,6 +17,7 @@ import (
 	"github.com/Kweiza/ccdaddy/internal/ccver"
 	"github.com/Kweiza/ccdaddy/internal/config"
 	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 	"github.com/Kweiza/ccdaddy/internal/identity"
 	"github.com/Kweiza/ccdaddy/internal/theme"
 )
@@ -533,7 +534,7 @@ func TestDoctorHumanOutputNamesEveryCheck(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("exit %d, want 0\n%s", code, stdout)
 	}
-	for _, name := range []string{"store", "path", "permissions", "locks", "pidfile", "status-file", "usage-cache", "history", "engine-state", "config", "update-check", "sessions", "profiles", "primary-accounts", "credential-files", "codex-relogin", "codex-proxy", "codex-shim", "credential-home", "claude-version", "claude-code", "credential-keys", "keychain", "spent-logins", "environment", "api-key", "oauth-source"} {
+	for _, name := range []string{"store", "path", "permissions", "locks", "pidfile", "status-file", "usage-cache", "history", "engine-state", "config", "update-check", "desktop", "sessions", "profiles", "primary-accounts", "credential-files", "codex-relogin", "codex-proxy", "codex-shim", "credential-home", "claude-version", "claude-code", "credential-keys", "keychain", "spent-logins", "environment", "api-key", "oauth-source"} {
 		if !strings.Contains(stdout, name) {
 			t.Errorf("the human report does not mention the %s check:\n%s", name, stdout)
 		}
@@ -2758,5 +2759,63 @@ func TestDoctorSkipsTheShimRowOnWindows(t *testing.T) {
 	}
 	if !strings.Contains(r.detail(t, "codex-shim"), "ccdad codex exec") {
 		t.Errorf("the row does not name what Windows runs instead: %s", r.detail(t, "codex-shim"))
+	}
+}
+
+// The desktop row is the verdict every desktop surface will act on, and it is
+// informational: on is ok, off is skipped, and neither may move doctor's exit
+// code. Both arms are reached through the real command, the environment
+// outranking the config file and the config file deciding when the
+// environment is silent, so a row wired to a hard-coded answer goes red.
+func TestTheDesktopRowReportsTheVerdictAndNeverFails(t *testing.T) {
+	isolate(t)
+	seedHealthyMachine(t)
+
+	t.Setenv("CCDAD_DESKTOP", "on")
+	writeConfig(t, "[desktop]\nmode = \"off\"\n")
+	code, r, _ := runDoctor(t)
+	if code != ExitOK {
+		t.Fatalf("exit %d, want 0", code)
+	}
+	if got := r.level(t, "desktop"); got != "ok" {
+		t.Errorf("desktop = %q with CCDAD_DESKTOP=on, want ok: %s", got, r.detail(t, "desktop"))
+	}
+	if d := r.detail(t, "desktop"); !strings.Contains(d, "CCDAD_DESKTOP=on") {
+		t.Errorf("the row does not say the environment decided: %s", d)
+	}
+
+	t.Setenv("CCDAD_DESKTOP", "")
+	code, r, _ = runDoctor(t)
+	if code != ExitOK {
+		t.Fatalf("exit %d, want 0 — a machine with the desktop off is not a failed health check", code)
+	}
+	if got := r.level(t, "desktop"); got != "skipped" {
+		t.Errorf("desktop = %q with desktop.mode = off, want skipped: %s", got, r.detail(t, "desktop"))
+	}
+	if d := r.detail(t, "desktop"); !strings.Contains(d, "desktop.mode = off") {
+		t.Errorf("the row does not name the key that decided: %s", d)
+	}
+}
+
+// Auto hands the question to detection: a detected desktop is ok, anything
+// else -- a headless machine, a probe that failed -- is skipped, and none of it
+// is a warning or a failure.
+func TestTheDesktopRowInAutoModeFollowsDetection(t *testing.T) {
+	for _, tt := range []struct {
+		in   desktop.Input
+		want checkLevel
+	}{
+		{desktop.Input{OS: "linux"}, levelSkipped},
+		{desktop.Input{OS: "linux", X11Display: ":0", SessionBus: true}, levelOK},
+		{desktop.Input{OS: "darwin", Err: errors.New("stat /dev/console: permission denied")}, levelSkipped},
+	} {
+		in := tt.in
+		c := checkDesktop(config.Defaults(), func(string) string { return "" }, func() desktop.Input { return in })
+		if c.Level != tt.want {
+			t.Errorf("checkDesktop(%+v) = %s, want %s", in, c.Level, tt.want)
+		}
+		if !strings.Contains(c.Detail, "detected") {
+			t.Errorf("checkDesktop(%+v) detail = %q, want the detection reason", in, c.Detail)
+		}
 	}
 }

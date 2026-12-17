@@ -292,7 +292,10 @@ func TestEveryKeyCanBeSetAndReadBack(t *testing.T) {
 		// set having landed anywhere.
 		keyTUITheme:  "dark",
 		keyTUIGlyphs: "ascii",
-		keyAutoSort:  "true",
+		// off rather than on: either differs from the default auto, and off
+		// is the value a headless fleet will actually write.
+		keyDesktopMode: "off",
+		keyAutoSort:    "true",
 	}
 	d := newDocument()
 	for _, k := range Keys() {
@@ -347,6 +350,7 @@ func TestEveryKeyCanBeSetAndReadBack(t *testing.T) {
 		UpdateCheck:                 false,
 		TUITheme:                    "dark",
 		TUIGlyphs:                   "ascii",
+		DesktopMode:                 "off",
 		AutoSort:                    true,
 		Codex: CodexConfig{
 			Threshold:          65,
@@ -390,9 +394,10 @@ func TestTheEffectiveValueOfEveryKeyIsFormattable(t *testing.T) {
 		keyCodexMaxBodyMiB:         "512",
 		keyCodexCrossAccountReplay: "true",
 
-		keyTUITheme:  "auto",
-		keyTUIGlyphs: "auto",
-		keyAutoSort:  "false",
+		keyTUITheme:    "auto",
+		keyTUIGlyphs:   "auto",
+		keyDesktopMode: "auto",
+		keyAutoSort:    "false",
 	}
 	for _, k := range Keys() {
 		if _, named := want[k]; !named {

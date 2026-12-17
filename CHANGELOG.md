@@ -16,6 +16,19 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+### Added
+
+- **ccdad can tell whether it is running in a desktop session.** On Linux
+  that means `WAYLAND_DISPLAY` or `DISPLAY` is set and a DBus session bus
+  accepts a connection; on macOS, that this user owns the console login
+  session; on Windows, a session other than session 0 whose window station is
+  the visible one, outside a service. An SSH session is never a desktop
+  session. The new `desktop.mode` key (`auto`, `on` or `off`, default `auto`)
+  and the `CCDAD_DESKTOP` environment variable, which outranks it, override
+  the detection. `ccdad doctor` gains a `desktop` row with the verdict and its
+  reason; it is `ok` or `skipped`, never a failure. Nothing uses the verdict
+  yet: no window, tray icon or listening port is added in this release.
+
 ## [0.31.0] — 2026-11-12
 
 ### Changed

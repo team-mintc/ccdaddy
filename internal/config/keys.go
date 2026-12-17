@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 	"github.com/Kweiza/ccdaddy/internal/usage"
 )
 
@@ -80,6 +81,12 @@ const (
 	keyTUITheme  = "tui.theme"
 	keyTUIGlyphs = "tui.glyphs"
 
+	// keyDesktopMode is whether the desktop surfaces (tray, dashboard window)
+	// may start: auto, on or off. Its spelling belongs to internal/desktop,
+	// the leaf package that makes the decision, so the name printed in that
+	// package's reasons and the name accepted here are one constant.
+	keyDesktopMode = desktop.ConfigKey
+
 	// creditSection, windowThresholdSection and tuiSection are the three tables
 	// keys nest under; every other key is top-level.
 	creditSection = "credit"
@@ -125,6 +132,13 @@ const (
 	// The rule at the top of this file is not relaxed for a display table.
 	// Nothing under it is a credential and nothing under it may become one.
 	tuiSection = "tui"
+
+	// desktopSection is the fifth table and, like [tui], governs nothing the
+	// daemon does. It is a table rather than a top-level `desktop` key because
+	// the desktop surfaces will grow knobs of their own, and a scalar cannot
+	// later be reopened as a table (see windowThresholdSection). Closed by
+	// NAME, like [tui]. Nothing under it is a credential.
+	desktopSection = "desktop"
 )
 
 // KeyMCPSwitchWithoutElicitation is the second key a package outside this one
@@ -176,6 +190,7 @@ func Keys() []string {
 		keyCodexCrossAccountReplay,
 		keyTUITheme,
 		keyTUIGlyphs,
+		keyDesktopMode,
 		keyAutoSort,
 	}
 }
@@ -220,5 +235,5 @@ func windowOf(key string) (usage.WindowName, bool) {
 // naming `future` once.
 func isKnownSection(name string) bool {
 	return name == creditSection || name == windowThresholdSection ||
-		name == tuiSection || name == codexSection
+		name == tuiSection || name == codexSection || name == desktopSection
 }

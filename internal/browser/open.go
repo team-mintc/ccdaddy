@@ -17,6 +17,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 )
 
 // Available reports whether opening a browser is plausible on this machine.
@@ -31,7 +33,7 @@ func available(goos string, getenv func(string) string, wsl func() bool) bool {
 	// to the machine the user is sitting at, not this one. A browser launched
 	// here opens somewhere nobody is looking, so this is checked before the
 	// platforms that otherwise always say yes.
-	if getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "" {
+	if desktop.SSHSession(getenv) {
 		return false
 	}
 

@@ -27,6 +27,7 @@ import (
 	"github.com/Kweiza/ccdaddy/internal/config"
 	"github.com/Kweiza/ccdaddy/internal/credhome"
 	"github.com/Kweiza/ccdaddy/internal/daemon"
+	"github.com/Kweiza/ccdaddy/internal/desktop"
 	"github.com/Kweiza/ccdaddy/internal/history"
 	"github.com/Kweiza/ccdaddy/internal/identity"
 	"github.com/Kweiza/ccdaddy/internal/provider"
@@ -268,6 +269,7 @@ func runChecks() []check {
 		checkConfig(storeUsable, settings, settingsErr),
 		checkManual(storeUsable, settings, settingsErr),
 		checkUpdateCheck(report, effective),
+		checkDesktop(effective, os.Getenv, desktop.Probe),
 		checkSessions(root, storeUsable),
 		accountsCheck,
 		checkProfiles(root, storeUsable, accountsUsable),
@@ -802,6 +804,23 @@ func checkManual(usable bool, settings config.Config, settingsErr error) check {
 func checkUpdateCheck(report daemon.Report, settings config.Config) check {
 	level, detail := updateCheckVerdict(settings.UpdateCheck, report, buildinfo.Version)
 	return check{"update-check", level, detail}
+}
+
+// checkDesktop reports whether this process would show desktop surfaces, and
+// why, from the same decision every one of those surfaces asks.
+//
+// It is informational and never warn or fail: a headless machine is the
+// ordinary home of ccdad, and a server without a display is not something to
+// fix. Off is skipped, the call checkManual makes for a mode that is not in
+// force; on is ok. It reads the environment and the effective config and, in
+// auto mode only, probes the session -- a stat or a connect-and-close, which
+// creates nothing.
+func checkDesktop(settings config.Config, getenv func(string) string, probe func() desktop.Input) check {
+	on, reason := desktop.Enabled(settings.DesktopMode, getenv, probe)
+	if on {
+		return check{"desktop", levelOK, "on: " + reason}
+	}
+	return check{"desktop", levelSkipped, "off: " + reason}
 }
 
 // updateCheckVerdict is the row's decision, as a pure function of the three

@@ -721,6 +721,7 @@ An unset key uses its default. Unknown keys already in a file are preserved, but
 | `auto_sort` | `false` | Order accounts by nearest seven-day reset |
 | `tui.theme` | `auto` | `auto`, `dark`, `light`, `ansi`, or `none` |
 | `tui.glyphs` | `auto` | `auto`, `unicode`, or `ascii` |
+| `desktop.mode` | `auto` | Desktop session: `auto` detects it, `on` or `off` decides |
 | `update_check` | `true` | Check for a newer release daily; does not install it |
 | `mcp_switch_without_elicitation` | `false` | Allow MCP switching when the client cannot ask for confirmation |
 
@@ -763,6 +764,7 @@ Automatic glyph selection uses ASCII on incompatible Windows consoles and under
 | `CODEX_HOME` | Codex's own configuration/session home; not ccdad's credential store |
 | `CCDAD_IMPORT` | Account export path, or `-` for stdin, consumed by bootstrap |
 | `CCDAD_MCP_SWITCH_WITHOUT_ELICITATION` | Per-MCP-process override for unavailable confirmation support |
+| `CCDAD_DESKTOP` | `auto`, `on`, or `off`; outranks `desktop.mode` for one process |
 
 `CCDAD_HOME` does not move the Claude login. Separate stores should also use
 separate Claude configuration/credential homes; otherwise their engines can

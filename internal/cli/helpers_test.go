@@ -66,6 +66,9 @@ func isolate(t *testing.T) string {
 	// themselves, by name.
 	t.Setenv("CLICOLOR_FORCE", "")
 	t.Setenv("NO_COLOR", "")
+	// The desktop override, cleared for the same reason: a developer who set
+	// CCDAD_DESKTOP in their shell would otherwise decide the doctor row.
+	t.Setenv("CCDAD_DESKTOP", "")
 
 	// The home directory is sandboxed HERE rather than in the tests that need
 	// it, and that placement is the whole protection. `ccdad setup-path` writes
