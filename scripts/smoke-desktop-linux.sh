@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Open ccdad-desktop against a stub page under a virtual X server and check
-# that the page finished loading, for both the main and the mini window.
+# that the page finished loading, for both the main and the mini window, and
+# that a page asking to be reopened is replaced by a fresh one.
 #
 # Usage:
 #   scripts/smoke-desktop-linux.sh <ccdad-desktop binary or .tar.gz>
@@ -11,7 +12,7 @@
 # the binary answers `app-url` with the stub server's address, which is the
 # same path a real install takes, the sibling lookup included.
 #
-# EXIT CODES: 0 both windows loaded the page; 1 one did not; 2 usage.
+# EXIT CODES: 0 every case loaded the page it should; 1 one did not; 2 usage.
 
 set -euo pipefail
 
@@ -44,14 +45,22 @@ case $1 in
 esac
 
 # The page's title names the layout it was asked for, so a mini window that
-# asked for the main page (or the reverse) fails the check below.
+# asked for the main page (or the reverse) fails the check below. A page asked
+# for with gen=1 is one whose session is over: its title is the reopen signal
+# (internal/webui's ReopenTitle), and only the window loading the gen=2 URL a
+# second `ccdad app-url` hands out reaches the title the reopen case expects.
 python3 -u -c '
 import http.server, socketserver
 class Stub(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         mode = "mini" if "mode=mini" in self.path else "main"
+        title = "ccdad smoke page %s" % mode
+        if "gen=1" in self.path:
+            title = "ccdad: reopen"
+        elif "gen=2" in self.path:
+            title = "ccdad smoke page reopened"
         body = ("<!doctype html><html><head><meta charset=utf-8>"
-                "<title>ccdad smoke page %s</title></head><body>smoke</body></html>" % mode).encode()
+                "<title>%s</title></head><body>smoke</body></html>" % title).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -74,10 +83,26 @@ if [ -z "$port" ]; then
 	exit 1
 fi
 
+# A port nothing listens on: bound and released, so a load there is refused.
+dead=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+
+# With $work/reopen present the stub is a daemon that restarted: the first
+# URL it prints leads to a page asking to be reopened, the second to a daemon
+# that went away again before the window loaded it, and every later one to a
+# fresh page on the "new" daemon. So the window must retry a fresh URL that
+# failed to load, not only one that failed to fetch.
 cat >"$work/bin/ccdad" <<SH
 #!/bin/sh
 [ "\$1" = app-url ] || exit 64
-if [ "\$2" = --mini ]; then
+if [ -f "$work/reopen" ]; then
+	n=\$(cat "$work/reopen")
+	echo \$((n + 1)) >"$work/reopen"
+	case \$n in
+	0) echo "http://127.0.0.1:$port/app/?gen=1#t=old" ;;
+	1) echo "http://127.0.0.1:$dead/app/?gen=2#t=gone" ;;
+	*) echo "http://127.0.0.1:$port/app/?gen=2#t=new" ;;
+	esac
+elif [ "\$2" = --mini ]; then
 	echo "http://127.0.0.1:$port/app/?mode=mini#t=smoke"
 else
 	echo "http://127.0.0.1:$port/app/#t=smoke"
@@ -86,17 +111,24 @@ SH
 chmod +x "$work/bin/ccdad"
 
 failed=0
-for mode in main mini; do
+for mode in main mini reopen; do
 	flags=--smoke
-	[ "$mode" = mini ] && flags="--smoke --mini"
-	# A private HOME and state dir: the mini window remembers its position,
-	# and a smoke run must not touch the real one.
+	want="ccdad smoke page $mode"
+	case $mode in
+	mini) flags="--smoke --mini" ;;
+	reopen)
+		echo 0 >"$work/reopen"
+		want="ccdad smoke page reopened"
+		;;
+	esac
+	# A private HOME and state dir: a smoke run must leave no trace in the
+	# real ones, and a --smoke window keeps no position anyway.
 	# xvfb-run folds the program's stderr into its stdout, so the verdict is
 	# picked out of the log by its own prefix and the rest is shown only when
 	# the run failed.
 	# shellcheck disable=SC2086
 	if HOME=$work XDG_STATE_HOME=$work/state xvfb-run -a "$bin" $flags >"$work/log" 2>&1 &&
-		grep -qxF "ccdad-desktop: smoke: ok: loaded \"ccdad smoke page $mode\"" "$work/log"; then
+		grep -qxF "ccdad-desktop: smoke: ok: loaded \"$want\"" "$work/log"; then
 		echo "smoke-desktop-linux: $mode: ok"
 	else
 		echo "smoke-desktop-linux: $mode: FAILED" >&2

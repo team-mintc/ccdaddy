@@ -1,8 +1,6 @@
 package window
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -22,16 +20,6 @@ func TestModesAreSeparateInstances(t *testing.T) {
 	}
 }
 
-func TestMiniWindowIsWidgetSized(t *testing.T) {
-	if w, h := Size(true); w != 340 || h != 240 {
-		t.Errorf("Size(mini) = %dx%d, want 340x240", w, h)
-	}
-	fw, fh := Size(false)
-	if mw, mh := Size(true); fw <= mw || fh <= mh {
-		t.Errorf("the full window %dx%d is not larger than the mini one %dx%d", fw, fh, mw, mh)
-	}
-}
-
 func TestScale(t *testing.T) {
 	for _, c := range []struct {
 		v    int
@@ -44,135 +32,9 @@ func TestScale(t *testing.T) {
 	}
 }
 
-func TestCornerSitsInsideTheWorkArea(t *testing.T) {
-	work := Rect{Left: 0, Top: 0, Right: 1920, Bottom: 1040}
-	if got := Corner(work, 340, 240, 16); got != (Position{X: 1564, Y: 784}) {
-		t.Errorf("Corner = %+v, want {1564 784}", got)
-	}
-	// A secondary monitor left of the primary has negative coordinates.
-	left := Rect{Left: -1280, Top: 0, Right: 0, Bottom: 1000}
-	if got := Corner(left, 340, 240, 16); got != (Position{X: -356, Y: 744}) {
-		t.Errorf("Corner on a left monitor = %+v, want {-356 744}", got)
-	}
-	tiny := Rect{Left: 10, Top: 20, Right: 200, Bottom: 100}
-	if got := Corner(tiny, 340, 240, 16); got != (Position{X: 10, Y: 20}) {
-		t.Errorf("Corner in a too-small area = %+v, want its top-left {10 20}", got)
-	}
-}
-
-func TestCheckURL(t *testing.T) {
-	for _, c := range []struct {
-		raw string
-		ok  bool
-	}{
-		{"http://127.0.0.1:41234/app/#t=abc", true},
-		{"  http://127.0.0.1:41234/app/?mode=mini#t=abc\n", true},
-		{"http://[::1]:41234/app/", true},
-		{"https://127.0.0.1:41234/app/", false},
-		{"http://localhost:41234/app/", false},
-		{"http://example.com:41234/app/", false},
-		{"http://10.0.0.5:41234/app/", false},
-		{"http://127.0.0.1/app/", false},
-		{"file:///C:/app.html", false},
-		{"", false},
-		{"::", false},
-	} {
-		_, err := CheckURL(c.raw)
-		if (err == nil) != c.ok {
-			t.Errorf("CheckURL(%q) error = %v, want ok=%v", c.raw, err, c.ok)
-		}
-	}
-}
-
-func TestNavigationKeepsOnlyTheAppOrigin(t *testing.T) {
-	app, err := CheckURL("http://127.0.0.1:41234/app/#t=abc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range []struct {
-		target string
-		want   Nav
-	}{
-		{"http://127.0.0.1:41234/app/?mode=full", NavAllow},
-		{"http://127.0.0.1:41234/v1/view", NavAllow},
-		{"about:blank", NavAllow},
-		{"http://127.0.0.1:9999/app/", NavExternal},
-		{"https://127.0.0.1:41234/app/", NavExternal},
-		{"https://github.com/team-mintc/ccdaddy", NavExternal},
-		{"http://example.com/", NavExternal},
-		{"file:///C:/Windows/win.ini", NavDrop},
-		{"javascript:alert(1)", NavDrop},
-		{"about:config", NavDrop},
-		{"ms-settings:", NavDrop},
-		{"%zz", NavDrop},
-	} {
-		if got := Navigation(app, c.target); got != c.want {
-			t.Errorf("Navigation(%q) = %d, want %d", c.target, got, c.want)
-		}
-	}
-}
-
 func TestDragScriptPostsTheMessageTheWindowHandles(t *testing.T) {
 	if !strings.Contains(DragScript, "postMessage('"+MessageDrag+"')") {
 		t.Errorf("DragScript does not post %q", MessageDrag)
-	}
-}
-
-func TestPositionIsRememberedPerMode(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "store")
-	if _, ok := LoadPosition(dir, true); ok {
-		t.Fatal("a position was loaded before any was saved")
-	}
-	if err := SavePosition(dir, true, Position{X: -300, Y: 40}); err != nil {
-		t.Fatal(err)
-	}
-	if err := SavePosition(dir, false, Position{X: 100, Y: 200}); err != nil {
-		t.Fatal(err)
-	}
-	if p, ok := LoadPosition(dir, true); !ok || p != (Position{X: -300, Y: 40}) {
-		t.Errorf("mini position = %+v, %v; want {-300 40}, true", p, ok)
-	}
-	if p, ok := LoadPosition(dir, false); !ok || p != (Position{X: 100, Y: 200}) {
-		t.Errorf("full position = %+v, %v; want {100 200}, true", p, ok)
-	}
-	info, err := os.Stat(filepath.Join(dir, StateFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if perm := info.Mode().Perm(); perm&0o077 != 0 && os.PathSeparator == '/' {
-		t.Errorf("%s is mode %v, want no group or other access", StateFile, perm)
-	}
-}
-
-func TestAnUnreadableStateFileIsNoPosition(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := LoadPosition(dir, true); ok {
-		t.Error("a corrupt state file produced a position")
-	}
-	if err := SavePosition(dir, true, Position{X: 1, Y: 2}); err != nil {
-		t.Fatalf("saving over a corrupt file: %v", err)
-	}
-	if p, ok := LoadPosition(dir, true); !ok || p != (Position{X: 1, Y: 2}) {
-		t.Errorf("after saving over it, position = %+v, %v", p, ok)
-	}
-}
-
-func TestRectSizeIsRightMinusLeft(t *testing.T) {
-	for _, c := range []struct {
-		r    Rect
-		w, h int
-	}{
-		{Rect{Left: 100, Top: 50, Right: 1750, Bottom: 1240}, 1650, 1190},
-		// WM_DPICHANGED's suggestion on a monitor left of the primary.
-		{Rect{Left: -1700, Top: -20, Right: -50, Bottom: 1170}, 1650, 1190},
-		{Rect{}, 0, 0},
-	} {
-		if w, h := c.r.Size(); w != c.w || h != c.h {
-			t.Errorf("%+v.Size() = %dx%d, want %dx%d", c.r, w, h, c.w, c.h)
-		}
 	}
 }
 

@@ -40,11 +40,14 @@ const (
 	slotWVGetSettings                         = 3
 	slotWVNavigate                            = 5
 	slotWVAddNavigationStarting               = 7
+	slotWVAddNavigationCompleted              = 15
 	slotWVAddProcessFailed                    = 25
 	slotWVAddScriptToExecuteOnDocumentCreated = 27
 	slotWVReload                              = 31
 	slotWVAddWebMessageReceived               = 34
 	slotWVAddNewWindowRequested               = 44
+	slotWVAddDocumentTitleChanged             = 46
+	slotWVGetDocumentTitle                    = 48
 
 	// ICoreWebView2Settings
 	slotSetPutIsStatusBarEnabled            = 10
@@ -53,12 +56,22 @@ const (
 	slotSetPutIsZoomControlEnabled          = 18
 
 	// ICoreWebView2NavigationStartingEventArgs
-	slotNavArgsGetURI    = 3
-	slotNavArgsPutCancel = 8
+	slotNavArgsGetURI             = 3
+	slotNavArgsGetIsUserInitiated = 4
+	slotNavArgsPutCancel          = 8
 
 	// ICoreWebView2NewWindowRequestedEventArgs
-	slotNewWinArgsGetURI     = 3
-	slotNewWinArgsPutHandled = 6
+	slotNewWinArgsGetURI             = 3
+	slotNewWinArgsPutHandled         = 6
+	slotNewWinArgsGetIsUserInitiated = 8
+
+	// ICoreWebView2NavigationCompletedEventArgs
+	slotNavDoneArgsGetIsSuccess      = 3
+	slotNavDoneArgsGetWebErrorStatus = 4
+
+	// COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED: the navigation was
+	// replaced by another one before it finished.
+	webErrorOperationCanceled = 14
 
 	// ICoreWebView2ProcessFailedEventArgs
 	slotProcFailedArgsGetKind = 3
@@ -118,6 +131,21 @@ func (o *comObject) getString(slot int) (string, error) {
 	}
 	defer windows.CoTaskMemFree(unsafe.Pointer(p))
 	return windows.UTF16PtrToString(p), nil
+}
+
+// getInt32 calls a slot whose one argument is a pointer to a 32-bit value:
+// a BOOL, or one of WebView2's enums.
+func (o *comObject) getInt32(slot int) (int32, error) {
+	var v int32
+	err := o.call(slot, uintptr(unsafe.Pointer(&v)))
+	return v, err
+}
+
+// getBool calls a slot whose one argument is a BOOL*. A call that fails
+// reads as false.
+func (o *comObject) getBool(slot int) bool {
+	v, err := o.getInt32(slot)
+	return err == nil && v != 0
 }
 
 // putBool calls a slot whose one argument is a BOOL.

@@ -3,34 +3,28 @@
 // app-url` prints.
 //
 // Everything a test can reach lives in this file and builds on every
-// platform: the window's geometry and names, which URL it will load and where
-// a navigation may go, the remembered position, and what to do when a WebView2
-// process fails. window_windows.go and webview2_windows.go are the only code that
-// talks to the operating system, and nothing in them runs before Run is
-// called -- no package init, no COM apartment, no locked thread -- so linking
+// platform: the window's names, its DPI scaling, and what to do when a
+// WebView2 process fails. What every desktop shell decides the same way --
+// which URL it loads, where a navigation may go, its size, the remembered
+// position, when a page is reopened -- is package shellpolicy's.
+// window_windows.go and webview2_windows.go are the only code that talks to
+// the operating system, and nothing in them runs before Run is called -- no package init, no COM apartment, no locked thread -- so linking
 // this package into the headless binary changes nothing about it.
 package window
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
-	"net/url"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
-
-	"github.com/team-mintc/ccdaddy/internal/atomicfile"
 )
 
 // Options is one window.
 type Options struct {
-	// URL asks for the address the window loads, which CheckURL must
-	// accept. It is called only once this launch is known to be the one
-	// that opens a window: a launch that focuses a running window never
-	// asks.
+	// URL asks for the address the window loads, which
+	// shellpolicy.CheckAppURL must accept. It is called only once this
+	// launch is known to be the one that opens a window -- a launch that
+	// focuses a running window never asks -- and again, from another
+	// goroutine, whenever the page asks to be reopened.
 	URL func() (string, error)
 	// Mini asks for the small, borderless, always-on-top window.
 	Mini bool
@@ -77,33 +71,9 @@ func MutexName(mini bool) string {
 	return `Local\ccdaddy-app`
 }
 
-// Size is the window's client size in pixels at 96 DPI.
-func Size(mini bool) (width, height int) {
-	if mini {
-		return 340, 240
-	}
-	return 1100, 760
-}
-
 // miniMargin is the gap, at 96 DPI, between a mini window placed for the first
 // time and the corner of the screen's work area.
 const miniMargin = 16
-
-// Rect is a screen rectangle in pixels; Right and Bottom are exclusive.
-type Rect struct{ Left, Top, Right, Bottom int }
-
-// Size is the rectangle's width and height.
-func (r Rect) Size() (width, height int) { return r.Right - r.Left, r.Bottom - r.Top }
-
-// Corner places a w x h window margin pixels inside the bottom-right corner of
-// work, the screen area the taskbar leaves -- where a desktop widget sits. A
-// work area too small for it pins the window to the top-left instead of
-// pushing it off the screen.
-func Corner(work Rect, w, h, margin int) Position {
-	x := max(work.Right-margin-w, work.Left)
-	y := max(work.Bottom-margin-h, work.Top)
-	return Position{X: x, Y: y}
-}
 
 // Scale converts a 96-DPI length to dpi.
 func Scale(v int, dpi uint32) int {
@@ -111,66 +81,6 @@ func Scale(v int, dpi uint32) int {
 		return v
 	}
 	return v * int(dpi) / 96
-}
-
-// CheckURL accepts the URL the window may load: plain http to a loopback
-// address with an explicit port, which is what the local API serves. Anything
-// else is refused before a window opens -- the window is a trusted shell, and
-// the URL it is handed carries the API's session token.
-func CheckURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return nil, fmt.Errorf("the app URL %q does not parse: %v", raw, err)
-	}
-	if u.Scheme != "http" {
-		return nil, fmt.Errorf("the app URL %q is not http", raw)
-	}
-	ip := net.ParseIP(u.Hostname())
-	if ip == nil || !ip.IsLoopback() {
-		return nil, fmt.Errorf("the app URL %q does not point at a loopback address", raw)
-	}
-	if u.Port() == "" {
-		return nil, fmt.Errorf("the app URL %q names no port", raw)
-	}
-	return u, nil
-}
-
-// Nav is what the window does with a navigation.
-type Nav int
-
-const (
-	// NavAllow lets the window navigate: the target is the app's own origin.
-	NavAllow Nav = iota
-	// NavExternal cancels it and opens the target in the user's browser.
-	NavExternal
-	// NavDrop cancels it and does nothing else.
-	NavDrop
-)
-
-// Navigation decides where a navigation the page asked for may go. Only the
-// app's own origin stays in the window; a web link goes to the browser, where
-// the page it names has none of the window's trust; anything else (file:,
-// javascript:, a custom scheme) is dropped.
-func Navigation(app *url.URL, target string) Nav {
-	t, err := url.Parse(target)
-	if err != nil {
-		return NavDrop
-	}
-	switch strings.ToLower(t.Scheme) {
-	case "http", "https":
-	case "about":
-		// about:blank is what WebView2 loads before the first navigation.
-		if t.Opaque == "blank" {
-			return NavAllow
-		}
-		return NavDrop
-	default:
-		return NavDrop
-	}
-	if strings.EqualFold(t.Scheme, app.Scheme) && strings.EqualFold(t.Host, app.Host) {
-		return NavAllow
-	}
-	return NavExternal
 }
 
 // The messages the page posts through window.chrome.webview.postMessage.
@@ -193,66 +103,6 @@ const DragScript = `(() => {
     window.chrome.webview.postMessage('` + MessageDrag + `');
   }, true);
 })();`
-
-// StateFile is the remembered window state, in the store.
-const StateFile = "app-window.json"
-
-// Position is a window's top-left corner in screen pixels.
-type Position struct {
-	X int `json:"x"`
-	Y int `json:"y"`
-}
-
-type state struct {
-	Full *Position `json:"full,omitempty"`
-	Mini *Position `json:"mini,omitempty"`
-}
-
-func (s *state) slot(mini bool) **Position {
-	if mini {
-		return &s.Mini
-	}
-	return &s.Full
-}
-
-func readState(path string) state {
-	var s state
-	data, err := atomicfile.ReadFile(path)
-	if err != nil {
-		return state{}
-	}
-	if json.Unmarshal(data, &s) != nil {
-		return state{}
-	}
-	return s
-}
-
-// LoadPosition returns the position last saved for a mode. A missing or
-// unreadable file is no position: the window opens where the system puts it,
-// and the next move writes a good file.
-func LoadPosition(dir string, mini bool) (Position, bool) {
-	s := readState(filepath.Join(dir, StateFile))
-	p := *s.slot(mini)
-	if p == nil {
-		return Position{}, false
-	}
-	return *p, true
-}
-
-// SavePosition records a mode's position and keeps the other mode's.
-func SavePosition(dir string, mini bool, p Position) error {
-	path := filepath.Join(dir, StateFile)
-	s := readState(path)
-	*s.slot(mini) = &p
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(path, append(data, '\n'), 0o600)
-}
 
 // ProcessFailure is which WebView2 process failed, as far as the window cares.
 type ProcessFailure int

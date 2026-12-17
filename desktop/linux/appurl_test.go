@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
 )
 
 func TestResolveCcdadPrefersTheSibling(t *testing.T) {
@@ -61,80 +65,41 @@ func TestAppURLArgs(t *testing.T) {
 	}
 }
 
-func TestParseAppURL(t *testing.T) {
-	ok := map[string]string{
-		"http://127.0.0.1:41234/app/#t=abc\n": "http://127.0.0.1:41234/app/#t=abc",
-		"  http://[::1]:9/app/?mode=mini  ":   "http://[::1]:9/app/?mode=mini",
-		"http://localhost:9/app/":             "http://localhost:9/app/",
-	}
-	for in, want := range ok {
-		got, err := parseAppURL([]byte(in))
-		if err != nil || got != want {
-			t.Errorf("parseAppURL(%q) = %q, %v; want %q", in, got, err, want)
-		}
-	}
-	bad := []string{
-		"",
-		"http://127.0.0.1:1/app/\nhttp://127.0.0.1:2/app/",
-		"https://example.com/app/",
-		"http://10.0.0.1:9/app/",
-		"file:///etc/passwd",
-		"/app/#t=abc",
-		"daemon not running",
-	}
-	for _, in := range bad {
-		if _, err := parseAppURL([]byte(in)); err == nil {
-			t.Errorf("parseAppURL(%q) accepted it", in)
-		}
+func TestNavVerdictsAreTheOnesTheWindowSpells(t *testing.T) {
+	// on_decide_policy in window_linux.go acts on 0, 1 and 2.
+	if shellpolicy.NavAllow != 0 || shellpolicy.NavExternal != 1 || shellpolicy.NavDrop != 2 {
+		t.Fatalf("Nav values are %d %d %d; the C side expects 0 1 2",
+			shellpolicy.NavAllow, shellpolicy.NavExternal, shellpolicy.NavDrop)
 	}
 }
 
-func TestParseAppURLNeverQuotesWhatItRejected(t *testing.T) {
-	secret := "https://example.com/app/#t=s3cret-token"
-	_, err := parseAppURL([]byte(secret))
-	if err == nil || strings.Contains(err.Error(), "s3cret") {
-		t.Fatalf("error %v must exist and must not quote the output", err)
+func TestFetchAppURLChecksWhatCcdadPrinted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stub ccdad is a shell script")
 	}
-}
-
-func TestDecideNavigation(t *testing.T) {
-	app := "http://127.0.0.1:41234/app/#t=abc"
-	cases := []struct {
-		target        string
-		newWindow     bool
-		userInitiated bool
-		want          navigation
-	}{
-		{"http://127.0.0.1:41234/app/?mode=mini", false, false, navAllow},
-		{"http://127.0.0.1:41234/v1/view", false, false, navAllow},
-		{"http://127.0.0.1:41234/app/", true, false, navAllow},
-		{"about:blank", false, false, navAllow},
-		{"about:blank", true, true, navBlock},
-		{"http://127.0.0.1:9999/app/", false, true, navExternal},
-		{"https://github.com/team-mintc/ccdaddy", false, true, navExternal},
-		{"https://github.com/team-mintc/ccdaddy", true, true, navExternal},
-		{"https://github.com/team-mintc/ccdaddy", false, false, navBlock},
-		{"https://github.com/team-mintc/ccdaddy", true, false, navBlock},
-		{"http://localhost:41234/app/", false, true, navExternal},
-		{"file:///etc/passwd", false, true, navBlock},
-		{"javascript:alert(1)", false, true, navBlock},
-		{"data:text/html,hi", false, true, navBlock},
-	}
-	for _, c := range cases {
-		if got := decideNavigation(app, c.target, c.newWindow, c.userInitiated); got != c.want {
-			t.Errorf("decideNavigation(%q, newWindow=%v, user=%v) = %d, want %d", c.target, c.newWindow, c.userInitiated, got, c.want)
+	stub := func(t *testing.T, body string) string {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "ccdad")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
 		}
+		return p
 	}
-}
-
-func TestIsAppPage(t *testing.T) {
-	app := "http://127.0.0.1:41234/app/#t=abc"
-	if !isAppPage(app, "http://127.0.0.1:41234/app/?mode=mini") {
-		t.Error("a page of the app origin is not an app page")
+	ctx := context.Background()
+	good := stub(t, `[ "$1 $2" = "app-url --mini" ] && echo 'http://127.0.0.1:41234/app/?mode=mini#t=abc'`)
+	u, err := fetchAppURL(ctx, good, true)
+	if err != nil || u.String() != "http://127.0.0.1:41234/app/?mode=mini#t=abc" {
+		t.Fatalf("fetchAppURL = %v, %v", u, err)
 	}
-	for _, target := range []string{"about:blank", "http://127.0.0.1:1/app/", "https://127.0.0.1:41234/app/", ""} {
-		if isAppPage(app, target) {
-			t.Errorf("isAppPage(%q) = true", target)
+	for name, body := range map[string]string{
+		"a remote URL":  `echo 'https://example.com/app/#t=s3cret'`,
+		"ccdad failing": `echo 'no daemon' >&2; exit 5`,
+		"two lines":     `echo http://127.0.0.1:1/app/; echo http://127.0.0.1:2/app/`,
+	} {
+		if u, err := fetchAppURL(ctx, stub(t, body), false); err == nil {
+			t.Errorf("%s: fetchAppURL accepted %v", name, u)
+		} else if strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: the error quotes the token: %v", name, err)
 		}
 	}
 }

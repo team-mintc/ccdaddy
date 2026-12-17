@@ -153,7 +153,10 @@ func runAppWindow(cmd *cobra.Command, mini bool) error {
 		return err
 	}
 	err = appwindow.Run(appwindow.Options{
-		URL:          func() (string, error) { return appURL(cmd, mini) },
+		// The window lives in this process, so it asks the function `ccdad
+		// app-url` prints from rather than running that command; the shells
+		// that are programs of their own run it.
+		URL:          func() (string, error) { return screenURL(cmd.Context(), mini) },
 		Mini:         mini,
 		StateDir:     dir,
 		Icon:         desktopassets.AppICO,
@@ -163,27 +166,4 @@ func runAppWindow(cmd *cobra.Command, mini bool) error {
 		return WithCode(err, ExitBlocked)
 	}
 	return err
-}
-
-// appURL is the address the window loads, from `ccdad app-url`, the one
-// entry every shell uses. It runs this same executable rather than a
-// function so that the Windows window and the shells on the other platforms
-// read the address through exactly the same door.
-func appURL(cmd *cobra.Command, mini bool) (string, error) {
-	self, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	args := []string{"app-url"}
-	if mini {
-		args = append(args, miniFlag)
-	}
-	var stderr bytes.Buffer
-	c := exec.CommandContext(cmd.Context(), self, args...)
-	c.Stderr = &stderr
-	out, err := c.Output()
-	if err != nil {
-		return "", fmt.Errorf("ccdad app-url failed: %s", cmp.Or(strings.TrimSpace(stderr.String()), err.Error()))
-	}
-	return strings.TrimSpace(string(out)), nil
 }

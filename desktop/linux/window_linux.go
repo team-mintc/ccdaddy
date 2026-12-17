@@ -16,8 +16,12 @@ package main
 extern void goLoadDone(int ok, char *title, char *err);
 extern void goMoved(int x, int y);
 extern int goDecide(char *uri, int new_window, int user_initiated);
-extern int goIsAppPage(char *uri);
+extern int goSmokeLoaded(char *uri, char *title);
 extern void goMonitor(int x, int y, int w, int h);
+extern void goTitle(char *title);
+extern void goReopenStart(void);
+extern void goReopenDone(void);
+extern int goLoadCompleted(int ok, char *title);
 
 static GtkWidget *ccdad_win;
 static WebKitWebView *ccdad_view;
@@ -48,29 +52,83 @@ static void on_smoke_message(WebKitUserContentManager *m, WebKitJavascriptResult
 	JSCValue *tv = jsc_value_object_get_property_at_index(v, 1);
 	char *href = jsc_value_to_string(hv);
 	char *title = jsc_value_to_string(tv);
-	if (goIsAppPage(href)) ccdad_finish(1, title, NULL);
+	if (goSmokeLoaded(href, title)) ccdad_finish(1, title, NULL);
 	g_free(href);
 	g_free(title);
 	g_object_unref(hv);
 	g_object_unref(tv);
 }
 
+// Whether the load under way failed: load-failed is followed by load-changed
+// FINISHED for the same load, which must not then read as a success.
+static gboolean ccdad_load_failed;
+
 static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, gchar *uri, GError *err, gpointer smoke) {
+	ccdad_load_failed = TRUE;
 	// A load the page itself replaced (location.replace before its load
 	// event) fails as cancelled; the replacement is the load that counts.
 	if (err && (g_error_matches(err, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
 		g_error_matches(err, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE))) {
 		return FALSE;
 	}
-	if (GPOINTER_TO_INT(smoke)) {
+	// A fresh URL that failed during a reopen is fetched again, and a --smoke
+	// run waits for that rather than failing on the first try.
+	if (!goLoadCompleted(0, "") && GPOINTER_TO_INT(smoke)) {
 		ccdad_finish(0, NULL, err ? err->message : "load failed");
 	}
 	return FALSE;
 }
 
+// Every top-level load's end goes to Go for the reopen policy, which counts a
+// reopen as done only once the fresh page has loaded.
+static void on_load_changed(WebKitWebView *v, WebKitLoadEvent ev, gpointer unused) {
+	if (ev == WEBKIT_LOAD_STARTED) {
+		ccdad_load_failed = FALSE;
+	} else if (ev == WEBKIT_LOAD_FINISHED) {
+		if (!ccdad_load_failed) {
+			const gchar *t = webkit_web_view_get_title(v);
+			goLoadCompleted(1, (char *)(t ? t : ""));
+		}
+		ccdad_load_failed = FALSE;
+	}
+}
+
 static gboolean on_smoke_timeout(gpointer unused) {
 	ccdad_finish(0, NULL, "timed out waiting for the page's load event");
 	return G_SOURCE_REMOVE;
+}
+
+// The page asks to be reopened through its title (see internal/webui). Every
+// title goes to Go, which says when to fetch a fresh URL: ccdad_schedule_reopen
+// arms a timer, its expiry starts the fetch on a goroutine, and the goroutine
+// hands the answer back to this thread through ccdad_reopen_ready.
+static void on_title(GObject *o, GParamSpec *p, gpointer unused) {
+	const gchar *t = webkit_web_view_get_title(ccdad_view);
+	goTitle((char *)(t ? t : ""));
+}
+
+static gboolean on_reopen_timer(gpointer unused) {
+	goReopenStart();
+	return G_SOURCE_REMOVE;
+}
+
+static void ccdad_schedule_reopen(int ms) {
+	g_timeout_add(ms, on_reopen_timer, NULL);
+}
+
+static gboolean on_reopen_ready(gpointer unused) {
+	goReopenDone();
+	return G_SOURCE_REMOVE;
+}
+
+// Called from the fetching goroutine's thread; g_idle_add is the one GLib call
+// here that is safe from another thread, and it runs on_reopen_ready on this one.
+static void ccdad_reopen_ready(void) {
+	g_idle_add(on_reopen_ready, NULL);
+}
+
+static void ccdad_load(const char *url) {
+	webkit_web_view_load_uri(ccdad_view, url);
 }
 
 // 0 allow, 1 open in the desktop's browser, 2 drop. Go decides.
@@ -81,8 +139,9 @@ static gboolean on_decide_policy(WebKitWebView *v, WebKitPolicyDecision *d, WebK
 	int new_window = t == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION;
 	WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
 	const gchar *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
-	int user = webkit_navigation_action_is_user_gesture(a) ||
-		webkit_navigation_action_get_navigation_type(a) == WEBKIT_NAVIGATION_TYPE_LINK_CLICKED;
+	// Only a user gesture counts, as on Windows: a link a script clicks is
+	// LINK_CLICKED too, and must not open the browser by itself.
+	int user = webkit_navigation_action_is_user_gesture(a);
 	int verdict = goDecide((char *)uri, new_window, user);
 	if (verdict == 0 && !new_window) {
 		webkit_policy_decision_use(d);
@@ -189,10 +248,10 @@ static void ccdad_show(const char *url, int mini, int smoke, int smoke_secs, int
 		gtk_window_set_decorated(GTK_WINDOW(ccdad_win), FALSE);
 		gtk_window_set_keep_above(GTK_WINDOW(ccdad_win), TRUE);
 		gtk_window_set_skip_taskbar_hint(GTK_WINDOW(ccdad_win), TRUE);
-		if (ccdad_can_place()) {
-			if (restore) gtk_window_move(GTK_WINDOW(ccdad_win), x, y);
-			g_signal_connect(ccdad_win, "configure-event", G_CALLBACK(on_configure), NULL);
-		}
+	}
+	if (ccdad_can_place()) {
+		if (restore) gtk_window_move(GTK_WINDOW(ccdad_win), x, y);
+		g_signal_connect(ccdad_win, "configure-event", G_CALLBACK(on_configure), NULL);
 	}
 	g_signal_connect(ccdad_win, "destroy", G_CALLBACK(gtk_main_quit), NULL);
 
@@ -216,7 +275,9 @@ static void ccdad_show(const char *url, int mini, int smoke, int smoke_secs, int
 	g_object_unref(ucm);
 
 	g_signal_connect(ccdad_view, "decide-policy", G_CALLBACK(on_decide_policy), NULL);
+	g_signal_connect(ccdad_view, "notify::title", G_CALLBACK(on_title), NULL);
 	g_signal_connect(ccdad_view, "load-failed", G_CALLBACK(on_load_failed), GINT_TO_POINTER(smoke));
+	g_signal_connect(ccdad_view, "load-changed", G_CALLBACK(on_load_changed), NULL);
 	if (smoke) g_timeout_add_seconds(smoke_secs, on_smoke_timeout, NULL);
 
 	gtk_container_add(GTK_CONTAINER(ccdad_win), GTK_WIDGET(ccdad_view));
@@ -230,9 +291,15 @@ import "C"
 
 import (
 	"errors"
+	"fmt"
+	"net/url"
+	"os"
 	"runtime"
 	"time"
 	"unsafe"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
+	"github.com/team-mintc/ccdaddy/internal/webui"
 )
 
 // GTK must be driven from the thread that initialised it, and that is the
@@ -245,9 +312,18 @@ func init() { runtime.LockOSThread() }
 var (
 	current  windowSpec
 	result   windowResult
-	monitors []rect
-	moved    func(point)
+	monitors []shellpolicy.Rect
+	moved    func(shellpolicy.Position)
+	reopen   shellpolicy.Reopen
+	// reopened carries a fetch's answer from its goroutine to the GTK
+	// thread. The policy starts one fetch at a time.
+	reopened = make(chan fetched, 1)
 )
+
+type fetched struct {
+	url *url.URL
+	err error
+}
 
 //export goLoadDone
 func goLoadDone(ok C.int, title, err *C.char) {
@@ -263,26 +339,101 @@ func goLoadDone(ok C.int, title, err *C.char) {
 //export goMoved
 func goMoved(x, y C.int) {
 	if moved != nil {
-		moved(point{X: int(x), Y: int(y)})
+		moved(shellpolicy.Position{X: int(x), Y: int(y)})
 	}
 }
 
+// goDecide answers on_decide_policy with a shellpolicy.Nav, whose values the
+// C side spells as numbers; TestNavVerdictsAreTheOnesTheWindowSpells pins them.
+//
 //export goDecide
 func goDecide(uri *C.char, newWindow, userInitiated C.int) C.int {
-	return C.int(decideNavigation(current.URL, C.GoString(uri), newWindow != 0, userInitiated != 0))
+	return C.int(shellpolicy.Navigation(current.URL, C.GoString(uri), newWindow != 0, userInitiated != 0))
 }
 
-//export goIsAppPage
-func goIsAppPage(uri *C.char) C.int {
-	return b2i(isAppPage(current.URL, C.GoString(uri)))
+// goSmokeLoaded is whether a --smoke run is over: the app's own page fired its
+// load event, and it is not a page asking to be reopened, whose replacement
+// is the load that counts.
+//
+//export goSmokeLoaded
+func goSmokeLoaded(uri, title *C.char) C.int {
+	return b2i(shellpolicy.IsAppPage(current.URL, C.GoString(uri)) && C.GoString(title) != webui.ReopenTitle)
 }
 
 //export goMonitor
 func goMonitor(x, y, w, h C.int) {
-	monitors = append(monitors, rect{X: int(x), Y: int(y), W: int(w), H: int(h)})
+	monitors = append(monitors, shellpolicy.Rect{Left: int(x), Top: int(y), Right: int(x + w), Bottom: int(y + h)})
 }
 
-func runWindow(spec windowSpec, restore func([]rect) *point, onMoved func(point)) (windowResult, error) {
+//export goTitle
+func goTitle(title *C.char) {
+	if d, ok := reopen.Title(C.GoString(title), time.Now()); ok {
+		scheduleReopen(d)
+	}
+}
+
+func scheduleReopen(d time.Duration) {
+	C.ccdad_schedule_reopen(C.int(d.Milliseconds()))
+}
+
+//export goReopenStart
+func goReopenStart() {
+	fetch := current.Fetch
+	go func() {
+		var f fetched
+		if fetch == nil {
+			f.err = errors.New("this window cannot ask for a fresh URL")
+		} else {
+			f.url, f.err = fetch()
+		}
+		reopened <- f
+		C.ccdad_reopen_ready()
+	}()
+}
+
+//export goReopenDone
+func goReopenDone() {
+	f := <-reopened
+	if f.err != nil {
+		reopenRetry(reopen.Failed(), f.err)
+		return
+	}
+	// The policy reads current.URL for every navigation, so the new origin
+	// is in place before the load asks about it.
+	current.URL = f.url
+	reopen.Navigated()
+	curl := C.CString(f.url.String())
+	defer C.free(unsafe.Pointer(curl))
+	C.ccdad_load(curl)
+}
+
+// goLoadCompleted hears how a top-level load ended: a fresh URL that loaded
+// ends a reopen, and one that failed (the daemon went away again) is fetched
+// again, since the error page in its place will never ask to be reopened. It
+// answers whether a reopen was scheduled.
+//
+//export goLoadCompleted
+func goLoadCompleted(ok C.int, title *C.char) C.int {
+	d, again := reopen.Completed(ok != 0, C.GoString(title), time.Now())
+	if !again {
+		return 0
+	}
+	if ok == 0 {
+		reopenRetry(d, errors.New("the fresh page did not load"))
+	} else {
+		scheduleReopen(d)
+	}
+	return 1
+}
+
+// reopenRetry says why a reopen will be tried again and schedules it. No
+// error here carries the URL: it holds the session token.
+func reopenRetry(d time.Duration, err error) {
+	fmt.Fprintf(os.Stderr, "ccdad-desktop: reopening the page failed, trying again in %v: %v\n", d, err)
+	scheduleReopen(d)
+}
+
+func runWindow(spec windowSpec, restore func([]shellpolicy.Rect) *shellpolicy.Position, onMoved func(shellpolicy.Position)) (windowResult, error) {
 	var backend *C.char
 	if spec.Backend != "" {
 		backend = C.CString(spec.Backend)
@@ -291,13 +442,13 @@ func runWindow(spec windowSpec, restore func([]rect) *point, onMoved func(point)
 	if C.ccdad_init(backend) == 0 {
 		return windowResult{}, errors.New("cannot open a display: is this a desktop session?")
 	}
-	current, result, monitors, moved = spec, windowResult{}, nil, onMoved
+	current, result, monitors, moved, reopen = spec, windowResult{}, nil, onMoved, shellpolicy.Reopen{}
 	C.ccdad_monitors()
 	var r, x, y C.int
 	if p := restore(monitors); p != nil {
 		r, x, y = 1, C.int(p.X), C.int(p.Y)
 	}
-	curl := C.CString(spec.URL)
+	curl := C.CString(spec.URL.String())
 	defer C.free(unsafe.Pointer(curl))
 	C.ccdad_show(curl, b2i(spec.Mini), b2i(spec.Smoke), C.int(smokeTimeout/time.Second), C.int(spec.Width), C.int(spec.Height), r, x, y)
 	return result, nil

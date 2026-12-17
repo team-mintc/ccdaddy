@@ -62,9 +62,16 @@ must reference accounts by `uuid` or `alias`.
   dragged by its background and reopens where it was left (the position is
   kept in `app-window.json` in the store). Each mode is a single instance: a
   second launch brings the first window forward. The window loads only the
-  address `ccdad app-url` prints and keeps navigation on that origin; web
-  links open in the browser. Without the WebView2 runtime it shows a message
-  naming the Evergreen runtime download and exits 4. On macOS the command
+  address `ccdad app-url` prints, which it reads in-process rather than by
+  running the command, and keeps navigation on that origin; a web link the
+  user follows opens in the browser, and one a page follows by itself is
+  dropped. When the page says its session ended or the daemon restarted (its
+  title becomes `ccdad: reopen`), the window asks for a fresh address and
+  loads it, and while the daemon is down (no address, or one that does not
+  load) it keeps asking with a backoff of up to a minute. A remembered position is used again only while a grab-sized
+  piece of the window's top edge is on a monitor. Without the WebView2
+  runtime it shows a message naming the Evergreen runtime download and exits
+  4. On macOS the command
   opens `Ccdad.app`, and on Linux it runs `ccdad-desktop` from `PATH`; when
   either is missing it says what to install. A machine without a desktop
   session is refused with exit 4 and the detection's reason. The Windows
@@ -81,16 +88,22 @@ must reference accounts by `uuid` or `alias`.
 - **`ccdad-desktop`, a native window for Linux desktops.** A separate
   program, built from its own Go module under `desktop/linux` so the `ccdad`
   binary stays free of cgo, that shows the page `ccdad app-url` names in a
-  WebKitGTK window. `--mini` opens a 340x240 undecorated window that stays
-  above the others and comes back where it was left; a page asks to drag it
-  with `window.webkit.messageHandlers.ccdad.postMessage("drag")`. The window
-  stays on the origin `ccdad` gave it and hands any other web link to the
-  browser. It asks the `ccdad` next to it first and the one on `PATH` second.
+  WebKitGTK window, 1100x760 like the Windows one. `--mini` opens a 340x240
+  undecorated window that stays above the others; a page asks to drag it
+  with `window.webkit.messageHandlers.ccdad.postMessage("drag")`. Under X11
+  both windows come back where they were left, in the same `app-window.json`
+  the Windows window uses (a mini position an earlier build kept under
+  `$XDG_STATE_HOME/ccdad/desktop-mini.json` is moved there once). The window
+  follows the same rules as the Windows one, from the same code: the URL it
+  accepts, navigation, which positions are restored, and reopening the page
+  with a fresh `ccdad app-url` when its title says `ccdad: reopen`. It asks
+  the `ccdad` next to it first and the one on `PATH` second.
   `scripts/build-desktop-linux.sh` builds it for the machine it runs on
   (amd64 or arm64, never across) into a tarball laid out as an install
   prefix, with `ccdad.desktop` and the hicolor icons, and
   `scripts/smoke-desktop-linux.sh` opens both windows under Xvfb against a
-  stub page.
+  stub page, and a third whose page asks to be reopened and must end up on
+  the fresh one, after a first fresh address whose daemon is already gone.
 - **`ccdad tray` puts the fleet in the notification area on Windows and
   Linux.** The icon follows the state (`ok`, `switching`, `warn`, `error`),
   the tooltip names the live account and its binding window, and the menu

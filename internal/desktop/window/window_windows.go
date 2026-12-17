@@ -19,6 +19,7 @@ import (
 
 	"github.com/team-mintc/ccdaddy/internal/desktop/dpi"
 	"github.com/team-mintc/ccdaddy/internal/desktop/ico"
+	"github.com/team-mintc/ccdaddy/internal/desktop/shellpolicy"
 )
 
 var (
@@ -41,10 +42,14 @@ var (
 	procIsIconic                 = user32.NewProc("IsIconic")
 	procGetClientRect            = user32.NewProc("GetClientRect")
 	procGetWindowRect            = user32.NewProc("GetWindowRect")
+	procIsZoomed                 = user32.NewProc("IsZoomed")
 	procSetWindowPos             = user32.NewProc("SetWindowPos")
 	procAdjustWindowRectEx       = user32.NewProc("AdjustWindowRectEx")
 	procAdjustWindowRectExForDpi = user32.NewProc("AdjustWindowRectExForDpi")
-	procMonitorFromRect          = user32.NewProc("MonitorFromRect")
+	procEnumDisplayMonitors      = user32.NewProc("EnumDisplayMonitors")
+	procGetMonitorInfoW          = user32.NewProc("GetMonitorInfoW")
+	procSetTimer                 = user32.NewProc("SetTimer")
+	procKillTimer                = user32.NewProc("KillTimer")
 	procSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
 	procReleaseCapture           = user32.NewProc("ReleaseCapture")
 	procLoadCursorW              = user32.NewProc("LoadCursorW")
@@ -68,12 +73,18 @@ const (
 	wmSize          = 0x0005
 	wmActivate      = 0x0006
 	wmNCLButtonDown = 0x00A1
+	wmTimer         = 0x0113
 	wmExitSizeMove  = 0x0232
 	wmDPIChanged    = 0x02E0
 	wmApp           = 0x8000
 	// wmRecover asks the loop to carry out a Recovery (wParam) from a
 	// ProcessFailure (lParam), outside WebView2's own callback.
 	wmRecover = wmApp + 1
+	// wmReopened hands the loop the fresh URL a reopen fetched.
+	wmReopened = wmApp + 2
+
+	// reopenTimer is the SetTimer id of a reopen waiting out its backoff.
+	reopenTimer = 1
 
 	htCaption = 2
 
@@ -88,8 +99,6 @@ const (
 	swpNoActivate = 0x0010
 
 	spiGetWorkArea = 0x0030
-
-	monitorDefaultToNull = 0
 
 	idcArrow = 32512
 
@@ -113,6 +122,13 @@ type msg struct {
 	Time    uint32
 	Pt      point
 	Private uint32
+}
+
+type monitorInfo struct {
+	Size    uint32
+	Monitor rect
+	Work    rect
+	Flags   uint32
 }
 
 type wndClassEx struct {
@@ -144,6 +160,10 @@ type app struct {
 
 	phase    phase
 	failures FailurePolicy
+	reopen   shellpolicy.Reopen
+	// reopened carries a reopen's fetched URL, or its error, from the
+	// goroutine that fetched it to the loop; wmReopened says it is there.
+	reopened chan reopenResult
 
 	pin         runtime.Pinner
 	environment *comObject
@@ -172,6 +192,11 @@ const (
 	// phaseClosed is after WM_DESTROY: nothing WebView2 hands over is kept.
 	phaseClosed
 )
+
+type reopenResult struct {
+	url string
+	err error
+}
 
 var (
 	current      *app
@@ -231,7 +256,7 @@ func run(opts Options) error {
 	if err != nil {
 		return err
 	}
-	origin, err := CheckURL(raw)
+	origin, err := shellpolicy.CheckAppURL(raw)
 	if err != nil {
 		return err
 	}
@@ -247,7 +272,7 @@ func run(opts Options) error {
 	}
 	defer windows.CoUninitialize()
 
-	a := &app{opts: opts, origin: origin, dpi: dpi.System()}
+	a := &app{opts: opts, origin: origin, dpi: dpi.System(), reopened: make(chan reopenResult, 1)}
 	// No icon, or one that does not parse, is the system default: the
 	// window still opens.
 	a.icons, _ = ico.Parse(opts.Icon)
@@ -341,7 +366,7 @@ func (a *app) createWindow() error {
 		a.dpi = d
 		w, h := a.outerSize()
 		flags := uintptr(swpNoZOrder | swpNoActivate)
-		var p Position
+		var p shellpolicy.Position
 		if q, ok := a.startPosition(w, h); ok {
 			p = q
 		} else {
@@ -358,7 +383,7 @@ func (a *app) createWindow() error {
 // Windows can (10 version 1607 and later).
 func (a *app) outerSize() (w, h int32) {
 	style, exStyle := a.style()
-	cw, ch := Size(a.opts.Mini)
+	cw, ch := shellpolicy.Size(a.opts.Mini)
 	r := rect{Right: int32(Scale(cw, a.dpi)), Bottom: int32(Scale(ch, a.dpi))}
 	if procAdjustWindowRectExForDpi.Find() == nil {
 		procAdjustWindowRectExForDpi.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle, uintptr(a.dpi))
@@ -371,22 +396,48 @@ func (a *app) outerSize() (w, h int32) {
 // startPosition is the remembered position when it is still on a screen,
 // and otherwise, for the mini window, the work area's bottom-right corner. A
 // popup has no system default position; the full window takes the system's.
-func (a *app) startPosition(w, h int32) (Position, bool) {
-	if p, ok := LoadPosition(a.opts.StateDir, a.opts.Mini); ok {
-		r := rect{Left: int32(p.X), Top: int32(p.Y), Right: int32(p.X) + w, Bottom: int32(p.Y) + h}
-		if m, _, _ := procMonitorFromRect.Call(uintptr(unsafe.Pointer(&r)), monitorDefaultToNull); m != 0 {
-			return p, true
-		}
+func (a *app) startPosition(w, h int32) (shellpolicy.Position, bool) {
+	if p, ok := shellpolicy.LoadPosition(a.opts.StateDir, a.opts.Mini); ok &&
+		shellpolicy.Restorable(p, int(w), int(h), workAreas()) {
+		return p, true
 	}
 	if !a.opts.Mini {
-		return Position{}, false
+		return shellpolicy.Position{}, false
 	}
 	var work rect
 	if ok, _, _ := procSystemParametersInfoW.Call(spiGetWorkArea, 0, uintptr(unsafe.Pointer(&work)), 0); ok == 0 {
-		return Position{}, false
+		return shellpolicy.Position{}, false
 	}
-	return Corner(Rect{Left: int(work.Left), Top: int(work.Top), Right: int(work.Right), Bottom: int(work.Bottom)},
-		int(w), int(h), Scale(miniMargin, a.dpi)), true
+	return shellpolicy.Corner(work.policy(), int(w), int(h), Scale(miniMargin, a.dpi)), true
+}
+
+func (r rect) policy() shellpolicy.Rect {
+	return shellpolicy.Rect{Left: int(r.Left), Top: int(r.Top), Right: int(r.Right), Bottom: int(r.Bottom)}
+}
+
+var (
+	monitorEnumOnce  sync.Once
+	monitorEnumEntry uintptr
+	// enumerated collects workAreas' answer. Only the window's thread
+	// enumerates, and EnumDisplayMonitors calls back on it before returning.
+	enumerated []shellpolicy.Rect
+)
+
+// workAreas is every monitor's work area, the screen the taskbar leaves.
+func workAreas() []shellpolicy.Rect {
+	monitorEnumOnce.Do(func() { monitorEnumEntry = windows.NewCallback(monitorEnumProc) })
+	enumerated = nil
+	procEnumDisplayMonitors.Call(0, 0, monitorEnumEntry, 0)
+	return enumerated
+}
+
+func monitorEnumProc(monitor, _, _, _ uintptr) uintptr {
+	mi := monitorInfo{}
+	mi.Size = uint32(unsafe.Sizeof(mi))
+	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&mi))); ok != 0 {
+		enumerated = append(enumerated, mi.Work.policy())
+	}
+	return 1
 }
 
 // applyIcons sets the window's small (title bar) and big (Alt+Tab, taskbar)
@@ -510,6 +561,12 @@ func (a *app) configure() error {
 	if err := a.webview.addHandler(slotWVAddProcessFailed, newHandler(&a.pin, a.processFailed)); err != nil {
 		return err
 	}
+	if err := a.webview.addHandler(slotWVAddDocumentTitleChanged, newHandler(&a.pin, a.titleChanged)); err != nil {
+		return err
+	}
+	if err := a.webview.addHandler(slotWVAddNavigationCompleted, newHandler(&a.pin, a.navigationCompleted)); err != nil {
+		return err
+	}
 	if a.opts.Mini {
 		if err := a.webview.addHandler(slotWVAddWebMessageReceived, newHandler(&a.pin, a.messageReceived)); err != nil {
 			return err
@@ -529,14 +586,15 @@ func (a *app) configure() error {
 	return a.webview.call(slotWVNavigate, uintptr(unsafe.Pointer(target)))
 }
 
-// navigationStarting applies Navigation to every top-level navigation.
+// navigationStarting applies shellpolicy.Navigation to every top-level
+// navigation.
 func (a *app) navigationStarting(_ uintptr, args *comObject) {
 	uri, err := args.getString(slotNavArgsGetURI)
 	if err != nil {
 		_ = args.putBool(slotNavArgsPutCancel, true)
 		return
 	}
-	if nav := Navigation(a.origin, uri); nav != NavAllow {
+	if nav := shellpolicy.Navigation(a.origin, uri, false, args.getBool(slotNavArgsGetIsUserInitiated)); nav != shellpolicy.NavAllow {
 		_ = args.putBool(slotNavArgsPutCancel, true)
 		a.external(nav, uri)
 	}
@@ -550,8 +608,8 @@ func (a *app) newWindowRequested(_ uintptr, args *comObject) {
 	if err != nil {
 		return
 	}
-	nav := Navigation(a.origin, uri)
-	if nav == NavAllow {
+	nav := shellpolicy.Navigation(a.origin, uri, true, args.getBool(slotNewWinArgsGetIsUserInitiated))
+	if nav == shellpolicy.NavAllow {
 		target, err := windows.UTF16PtrFromString(uri)
 		if err == nil {
 			_ = a.webview.call(slotWVNavigate, uintptr(unsafe.Pointer(target)))
@@ -561,10 +619,114 @@ func (a *app) newWindowRequested(_ uintptr, args *comObject) {
 	a.external(nav, uri)
 }
 
-func (a *app) external(nav Nav, uri string) {
-	if nav == NavExternal && a.opts.OpenExternal != nil {
+func (a *app) external(nav shellpolicy.Nav, uri string) {
+	if nav == shellpolicy.NavExternal && a.opts.OpenExternal != nil {
 		_ = a.opts.OpenExternal(uri)
 	}
+}
+
+// titleChanged hands every document title to the reopen policy, which says
+// when the page has asked for a fresh URL.
+func (a *app) titleChanged(uintptr, *comObject) {
+	if a.webview == nil {
+		return
+	}
+	title, err := a.webview.getString(slotWVGetDocumentTitle)
+	if err != nil {
+		return
+	}
+	if d, ok := a.reopen.Title(title, time.Now()); ok {
+		a.scheduleReopen(d)
+	}
+}
+
+// scheduleReopen fetches a fresh URL once d has passed: at once, or from the
+// loop's timer.
+func (a *app) scheduleReopen(d time.Duration) {
+	if d <= 0 {
+		a.fetchURL()
+		return
+	}
+	procSetTimer.Call(a.hwnd, reopenTimer, uintptr(d.Milliseconds()), 0)
+}
+
+// fetchURL asks Options.URL for a fresh address off the window's thread --
+// it talks to the daemon, which may be slow or gone -- and posts the answer
+// back to the loop.
+func (a *app) fetchURL() {
+	hwnd := a.hwnd
+	go func() {
+		u, err := a.opts.URL()
+		a.reopened <- reopenResult{url: u, err: err}
+		procPostMessageW.Call(hwnd, wmReopened, 0, 0)
+	}()
+}
+
+// navigationCompleted tells the reopen policy how a top-level load ended: a
+// fresh URL that loaded ends a reopen, and one that did not (the daemon went
+// away again) is fetched again, since the error page in its place will never
+// ask to be reopened. A load replaced by another one is not an outcome.
+func (a *app) navigationCompleted(_ uintptr, args *comObject) {
+	if a.webview == nil {
+		return
+	}
+	ok := args.getBool(slotNavDoneArgsGetIsSuccess)
+	if !ok {
+		if status, err := args.getInt32(slotNavDoneArgsGetWebErrorStatus); err == nil && status == webErrorOperationCanceled {
+			return
+		}
+	}
+	title, _ := a.webview.getString(slotWVGetDocumentTitle)
+	if d, again := a.reopen.Completed(ok, title, time.Now()); again {
+		if !ok {
+			reopenFailed(d, errors.New("the fresh page did not load"))
+		}
+		a.scheduleReopen(d)
+	}
+}
+
+// reopenWith loads a fetched URL, or schedules the next attempt when there is
+// none: a window whose daemon is gone keeps waiting for it to return, at the
+// policy's pace, with the page's own message on the screen meanwhile.
+func (a *app) reopenWith(r reopenResult) {
+	if a.phase == phaseClosed {
+		return
+	}
+	err := r.err
+	var origin *url.URL
+	if err == nil {
+		origin, err = shellpolicy.CheckAppURL(r.url)
+	}
+	if err != nil {
+		d := a.reopen.Failed()
+		reopenFailed(d, err)
+		a.scheduleReopen(d)
+		return
+	}
+	// The policy reads a.origin for every navigation, so the new origin is
+	// in place before the load asks about it. A control that is being
+	// created again after a process failure loads a.origin once it is
+	// ready, and its load completes the reopen.
+	a.origin = origin
+	a.reopen.Navigated()
+	if a.webview == nil {
+		return
+	}
+	target, err := windows.UTF16PtrFromString(origin.String())
+	if err == nil {
+		err = a.webview.call(slotWVNavigate, uintptr(unsafe.Pointer(target)))
+	}
+	if err != nil {
+		d, _ := a.reopen.Completed(false, "", time.Now())
+		reopenFailed(d, err)
+		a.scheduleReopen(d)
+	}
+}
+
+// reopenFailed says on stderr why a reopen will be tried again. No error
+// here carries the URL: it holds the session token.
+func reopenFailed(d time.Duration, err error) {
+	fmt.Fprintf(os.Stderr, "ccdad: reopening the page failed, trying again in %v: %v\n", d, err)
 }
 
 // messageReceived handles what DragScript posts. The move loop is started by
@@ -583,8 +745,8 @@ func (a *app) messageReceived(_ uintptr, args *comObject) {
 // recovery itself is posted to the message loop: a restart releases the very
 // control whose callback this is.
 func (a *app) processFailed(_ uintptr, args *comObject) {
-	var kind int32
-	if err := args.call(slotProcFailedArgsGetKind, uintptr(unsafe.Pointer(&kind))); err != nil {
+	kind, err := args.getInt32(slotProcFailedArgsGetKind)
+	if err != nil {
 		return
 	}
 	f := FailureKind(kind)
@@ -632,12 +794,19 @@ func (a *app) resize() {
 	_ = a.controller.call(slotCtlPutBounds, rectArg(&a.bounds)...)
 }
 
+// savePosition remembers where the window was left. A maximized window is
+// not remembered: its rectangle hangs its invisible borders off the screen,
+// which Restorable would refuse next time, and the place worth keeping is
+// the one it is restored to.
 func (a *app) savePosition() {
+	if zoomed, _, _ := procIsZoomed.Call(a.hwnd); zoomed != 0 {
+		return
+	}
 	var r rect
 	if ok, _, _ := procGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
 		return
 	}
-	if err := SavePosition(a.opts.StateDir, a.opts.Mini, Position{X: int(r.Left), Y: int(r.Top)}); err != nil {
+	if err := shellpolicy.SavePosition(a.opts.StateDir, a.opts.Mini, shellpolicy.Position{X: int(r.Left), Y: int(r.Top)}); err != nil {
 		fmt.Fprintf(os.Stderr, "ccdad: remembering the window position failed: %v\n", err)
 	}
 }
@@ -658,7 +827,7 @@ func (a *app) dpiChanged(newDPI uint32, lParam uintptr) {
 	if newDPI != 0 {
 		a.dpi = newDPI
 	}
-	r := Rect{Left: int(s.Left), Top: int(s.Top), Right: int(s.Right), Bottom: int(s.Bottom)}
+	r := s.policy()
 	w, h := r.Size()
 	if w <= 0 || h <= 0 {
 		return
@@ -702,8 +871,18 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		case wmRecover:
 			a.recover(Recovery(wParam), ProcessFailure(lParam))
 			return 0
+		case wmTimer:
+			if wParam == reopenTimer {
+				procKillTimer.Call(hwnd, reopenTimer)
+				a.fetchURL()
+				return 0
+			}
+		case wmReopened:
+			a.reopenWith(<-a.reopened)
+			return 0
 		case wmDestroy:
 			a.phase = phaseClosed
+			procKillTimer.Call(hwnd, reopenTimer)
 			a.closeWebView()
 			procPostQuitMessage.Call(0)
 			return 0
