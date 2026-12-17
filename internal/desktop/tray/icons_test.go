@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	desktopassets "github.com/team-mintc/ccdaddy/assets/desktop"
+	"github.com/team-mintc/ccdaddy/internal/desktop/ico"
 )
 
 // TestTheShippedIconsLoad reads the artwork the binary embeds, through the
@@ -33,8 +34,8 @@ func TestTheShippedIconsLoad(t *testing.T) {
 				t.Errorf("%s pixmap %d is %dx%d with %d bytes", s.Name(), i, pm.Width, pm.Height, len(pm.Pixels))
 			}
 		}
-		if im := pickICO(icos[s], 16); im.width != 16 {
-			t.Errorf("%s.ico has no 16px image (picked %d)", s.Name(), im.width)
+		if im := ico.Pick(icos[s], 16); im.Width != 16 {
+			t.Errorf("%s.ico has no 16px image (picked %d)", s.Name(), im.Width)
 		}
 	}
 }

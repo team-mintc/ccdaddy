@@ -13,6 +13,9 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/dpi"
+	"github.com/team-mintc/ccdaddy/internal/desktop/ico"
 )
 
 // The Windows backend is Shell_NotifyIconW on a hidden window of its own,
@@ -45,9 +48,6 @@ var (
 	procDestroyMenu                 = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow         = user32.NewProc("SetForegroundWindow")
 	procGetCursorPos                = user32.NewProc("GetCursorPos")
-	procCreateIconFromResourceEx    = user32.NewProc("CreateIconFromResourceEx")
-	procDestroyIcon                 = user32.NewProc("DestroyIcon")
-	procGetSystemMetrics            = user32.NewProc("GetSystemMetrics")
 	procGetDoubleClickTime          = user32.NewProc("GetDoubleClickTime")
 	procChangeWindowMessageFilterEx = user32.NewProc("ChangeWindowMessageFilterEx")
 	procShellNotifyIconW            = shell32.NewProc("Shell_NotifyIconW")
@@ -61,6 +61,7 @@ const (
 	wmLButtonUp   = 0x0202
 	wmRButtonUp   = 0x0205
 	wmContextMenu = 0x007B
+	wmDPIChanged  = 0x02E0
 	wmApp         = 0x8000
 	// wmTray is the icon's callback message; wmApply asks the loop to show
 	// the model Show stored.
@@ -84,13 +85,6 @@ const (
 	tpmBottomAlign = 0x0020
 	tpmNoNotify    = 0x0080
 	tpmReturnCmd   = 0x0100
-
-	smCxSmIcon = 49
-	smCySmIcon = 50
-
-	// iconVersion is the format CreateIconFromResourceEx is told the bytes
-	// are in: 3.0, which covers both BMP and PNG images.
-	iconVersion = 0x00030000
 
 	errorClassAlreadyExists = 1410
 
@@ -152,8 +146,11 @@ type winBackend struct {
 	mu    sync.Mutex
 	model Model
 
-	// Owned by the loop's thread.
+	// Owned by the loop's thread. imgs is every state's .ico, kept so the
+	// icons can be made again at another scale; icons is them at the
+	// current one.
 	hwnd           uintptr
+	imgs           map[State][]ico.Image
 	icons          map[State]windows.Handle
 	taskbarCreated uint32
 	lastOpen       time.Time
@@ -175,7 +172,7 @@ func NewBackend(icons fs.FS) (Backend, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, p := range []*windows.LazyProc{procShellNotifyIconW, procCreateWindowExW, procCreateIconFromResourceEx, procGetModuleHandleW} {
+	for _, p := range []*windows.LazyProc{procShellNotifyIconW, procCreateWindowExW, procGetModuleHandleW} {
 		if err := p.Find(); err != nil {
 			return nil, fmt.Errorf("no tray on this Windows: %w", err)
 		}
@@ -183,6 +180,7 @@ func NewBackend(icons fs.FS) (Backend, error) {
 	callbackOnce.Do(func() { wndProcPtr = windows.NewCallback(wndProc) })
 	b := &winBackend{
 		model:  Model{State: StateError, Tooltip: productName},
+		imgs:   imgs,
 		icons:  map[State]windows.Handle{},
 		clicks: newClickQueue(),
 		done:   make(chan struct{}),
@@ -190,19 +188,23 @@ func NewBackend(icons fs.FS) (Backend, error) {
 	if !current.CompareAndSwap(nil, b) {
 		return nil, errors.New("a tray is already running in this process")
 	}
+	// Before the window exists: the awareness is fixed for the process once
+	// the first one is created. Without it Windows draws the icon at 16 px
+	// and stretches it on a scaled screen.
+	dpi.DeclareAware()
 	ready := make(chan error, 1)
-	go b.loop(imgs, ready)
+	go b.loop(ready)
 	if err := <-ready; err != nil {
 		return nil, err
 	}
 	return b, nil
 }
 
-func (b *winBackend) loop(imgs map[State][]icoImage, ready chan<- error) {
+func (b *winBackend) loop(ready chan<- error) {
 	runtime.LockOSThread()
 	defer close(b.done)
 	defer current.Store(nil)
-	if err := b.create(imgs); err != nil {
+	if err := b.create(); err != nil {
 		b.destroyIcons()
 		ready <- err
 		return
@@ -221,7 +223,7 @@ func (b *winBackend) loop(imgs map[State][]icoImage, ready chan<- error) {
 	b.destroyIcons()
 }
 
-func (b *winBackend) create(imgs map[State][]icoImage) error {
+func (b *winBackend) create() error {
 	instance, _, _ := procGetModuleHandleW.Call(0)
 	class, _ := windows.UTF16PtrFromString("ccdadTrayWindow")
 	wc := wndClassEx{
@@ -243,18 +245,12 @@ func (b *winBackend) create(imgs map[State][]icoImage) error {
 	}
 	b.hwnd = hwnd
 
-	cx, _, _ := procGetSystemMetrics.Call(smCxSmIcon)
-	cy, _, _ := procGetSystemMetrics.Call(smCySmIcon)
-	for s, list := range imgs {
-		im := pickICO(list, int(cx))
-		h, _, err := procCreateIconFromResourceEx.Call(uintptr(unsafe.Pointer(&im.data[0])), uintptr(len(im.data)),
-			1, iconVersion, cx, cy, 0)
-		if h == 0 {
-			procDestroyWindow.Call(hwnd)
-			return fmt.Errorf("CreateIconFromResourceEx (%s): %w", s.Name(), err)
-		}
-		b.icons[s] = windows.Handle(h)
+	icons, err := b.makeIcons(dpi.ForWindow(hwnd))
+	if err != nil {
+		procDestroyWindow.Call(hwnd)
+		return err
 	}
+	b.icons = icons
 
 	name, _ := windows.UTF16PtrFromString("TaskbarCreated")
 	tc, _, _ := procRegisterWindowMessageW.Call(uintptr(unsafe.Pointer(name)))
@@ -276,10 +272,45 @@ func doubleClickTime() time.Duration {
 	return time.Duration(ms) * time.Millisecond
 }
 
-func (b *winBackend) destroyIcons() {
-	for s, h := range b.icons {
-		procDestroyIcon.Call(uintptr(h))
-		delete(b.icons, s)
+// makeIcons makes every state's icon at the small-icon size at DPI at, from
+// the image that size fits best. The hidden window sits on the primary
+// monitor, whose taskbar holds the notification area, so its DPI is the one
+// the icons are drawn at.
+func (b *winBackend) makeIcons(at uint32) (map[State]windows.Handle, error) {
+	size := ico.SmallSize(at)
+	icons := make(map[State]windows.Handle, len(b.imgs))
+	for s, list := range b.imgs {
+		h, err := ico.Pick(list, size).Handle(size)
+		if err != nil {
+			destroyIcons(icons)
+			return nil, fmt.Errorf("%s icon: %w", s.Name(), err)
+		}
+		icons[s] = h
+	}
+	return icons, nil
+}
+
+// rescale makes the icons again at DPI at and shows them with op. A failure
+// keeps the icons there are: a blurry icon beats none. The old ones are
+// freed only once Explorer holds the new.
+func (b *winBackend) rescale(at uint32, op uintptr) {
+	icons, err := b.makeIcons(at)
+	if err != nil {
+		b.notify(op)
+		return
+	}
+	old := b.icons
+	b.icons = icons
+	b.notify(op)
+	destroyIcons(old)
+}
+
+func (b *winBackend) destroyIcons() { destroyIcons(b.icons) }
+
+func destroyIcons(icons map[State]windows.Handle) {
+	for s, h := range icons {
+		ico.Destroy(h)
+		delete(icons, s)
 	}
 }
 
@@ -373,6 +404,11 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 				b.notify(nimAdd)
 			}
 			return 0
+		case wmDPIChanged:
+			// The window is hidden and has no size to adopt; only the
+			// icons follow the new scale.
+			b.rescale(dpi.FromWParam(wParam), nimModify)
+			return 0
 		case wmClose:
 			procDestroyWindow.Call(hwnd)
 			return 0
@@ -382,7 +418,9 @@ func wndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 			return 0
 		}
 		if b.taskbarCreated != 0 && message == b.taskbarCreated {
-			b.notify(nimAdd)
+			// Explorer restarts after a change of scale, among other
+			// things, so the icons are made again for whatever it is now.
+			b.rescale(dpi.ForWindow(hwnd), nimAdd)
 			return 0
 		}
 	}

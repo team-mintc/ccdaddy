@@ -11,44 +11,46 @@ import (
 	"runtime"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
+
+	"github.com/team-mintc/ccdaddy/internal/desktop/dpi"
+	"github.com/team-mintc/ccdaddy/internal/desktop/ico"
 )
 
 var (
 	user32   = windows.NewLazySystemDLL("user32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	procRegisterClassExW              = user32.NewProc("RegisterClassExW")
-	procCreateWindowExW               = user32.NewProc("CreateWindowExW")
-	procDefWindowProcW                = user32.NewProc("DefWindowProcW")
-	procDestroyWindow                 = user32.NewProc("DestroyWindow")
-	procGetMessageW                   = user32.NewProc("GetMessageW")
-	procTranslateMessage              = user32.NewProc("TranslateMessage")
-	procDispatchMessageW              = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage               = user32.NewProc("PostQuitMessage")
-	procPostMessageW                  = user32.NewProc("PostMessageW")
-	procShowWindow                    = user32.NewProc("ShowWindow")
-	procSetForegroundWindow           = user32.NewProc("SetForegroundWindow")
-	procFindWindowW                   = user32.NewProc("FindWindowW")
-	procIsIconic                      = user32.NewProc("IsIconic")
-	procGetClientRect                 = user32.NewProc("GetClientRect")
-	procGetWindowRect                 = user32.NewProc("GetWindowRect")
-	procSetWindowPos                  = user32.NewProc("SetWindowPos")
-	procAdjustWindowRectEx            = user32.NewProc("AdjustWindowRectEx")
-	procMonitorFromRect               = user32.NewProc("MonitorFromRect")
-	procSystemParametersInfoW         = user32.NewProc("SystemParametersInfoW")
-	procReleaseCapture                = user32.NewProc("ReleaseCapture")
-	procLoadCursorW                   = user32.NewProc("LoadCursorW")
-	procGetSystemMetrics              = user32.NewProc("GetSystemMetrics")
-	procCreateIconFromResourceEx      = user32.NewProc("CreateIconFromResourceEx")
-	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
-	procGetDpiForSystem               = user32.NewProc("GetDpiForSystem")
-	procGetDpiForWindow               = user32.NewProc("GetDpiForWindow")
-	procGetConsoleProcessList         = kernel32.NewProc("GetConsoleProcessList")
-	procFreeConsole                   = kernel32.NewProc("FreeConsole")
+	procRegisterClassExW         = user32.NewProc("RegisterClassExW")
+	procCreateWindowExW          = user32.NewProc("CreateWindowExW")
+	procDefWindowProcW           = user32.NewProc("DefWindowProcW")
+	procDestroyWindow            = user32.NewProc("DestroyWindow")
+	procGetMessageW              = user32.NewProc("GetMessageW")
+	procTranslateMessage         = user32.NewProc("TranslateMessage")
+	procDispatchMessageW         = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage          = user32.NewProc("PostQuitMessage")
+	procPostMessageW             = user32.NewProc("PostMessageW")
+	procSendMessageW             = user32.NewProc("SendMessageW")
+	procShowWindow               = user32.NewProc("ShowWindow")
+	procSetForegroundWindow      = user32.NewProc("SetForegroundWindow")
+	procFindWindowW              = user32.NewProc("FindWindowW")
+	procIsIconic                 = user32.NewProc("IsIconic")
+	procGetClientRect            = user32.NewProc("GetClientRect")
+	procGetWindowRect            = user32.NewProc("GetWindowRect")
+	procSetWindowPos             = user32.NewProc("SetWindowPos")
+	procAdjustWindowRectEx       = user32.NewProc("AdjustWindowRectEx")
+	procAdjustWindowRectExForDpi = user32.NewProc("AdjustWindowRectExForDpi")
+	procMonitorFromRect          = user32.NewProc("MonitorFromRect")
+	procSystemParametersInfoW    = user32.NewProc("SystemParametersInfoW")
+	procReleaseCapture           = user32.NewProc("ReleaseCapture")
+	procLoadCursorW              = user32.NewProc("LoadCursorW")
+	procGetConsoleProcessList    = kernel32.NewProc("GetConsoleProcessList")
+	procFreeConsole              = kernel32.NewProc("FreeConsole")
+	procRtlMoveMemory            = kernel32.NewProc("RtlMoveMemory")
 )
 
 const (
@@ -61,23 +63,29 @@ const (
 	cwUseDefault = 0x80000000
 
 	wmDestroy       = 0x0002
+	wmSetIcon       = 0x0080
 	wmMove          = 0x0003
 	wmSize          = 0x0005
 	wmActivate      = 0x0006
 	wmNCLButtonDown = 0x00A1
 	wmExitSizeMove  = 0x0232
 	wmDPIChanged    = 0x02E0
+	wmApp           = 0x8000
+	// wmRecover asks the loop to carry out a Recovery (wParam) from a
+	// ProcessFailure (lParam), outside WebView2's own callback.
+	wmRecover = wmApp + 1
 
 	htCaption = 2
+
+	iconSmall = 0
+	iconBig   = 1
 
 	swShow    = 5
 	swRestore = 9
 
+	swpNoMove     = 0x0002
 	swpNoZOrder   = 0x0004
 	swpNoActivate = 0x0010
-
-	smCxIcon   = 11
-	smCxSmIcon = 49
 
 	spiGetWorkArea = 0x0030
 
@@ -88,9 +96,6 @@ const (
 	mbIconError = 0x00000010
 
 	coinitApartmentThreaded = 0x2
-
-	// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-	dpiPerMonitorAwareV2 = ^uintptr(3)
 
 	// COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC
 	moveFocusProgrammatic = 0
@@ -132,6 +137,13 @@ type app struct {
 	origin *url.URL
 	hwnd   uintptr
 	dpi    uint32
+	icons  []ico.Image
+	// winIcons are the ICON_SMALL and ICON_BIG handles set on the window
+	// for its current DPI.
+	winIcons [2]windows.Handle
+
+	phase    phase
+	failures FailurePolicy
 
 	pin         runtime.Pinner
 	environment *comObject
@@ -146,6 +158,20 @@ type app struct {
 
 	err error
 }
+
+// phase is where the window is in its life. A WebView2 completion handler
+// can run in any of them: a control created again after a process failure
+// may finish after the user closed the window.
+type phase int
+
+const (
+	// phaseStarting is before the page is first shown; the window is hidden.
+	phaseStarting phase = iota
+	// phaseShown is the window on the screen.
+	phaseShown
+	// phaseClosed is after WM_DESTROY: nothing WebView2 hands over is kept.
+	phaseClosed
+)
 
 var (
 	current      *app
@@ -210,6 +236,10 @@ func run(opts Options) error {
 		return err
 	}
 
+	// Before COM: an apartment-threaded CoInitializeEx creates a hidden
+	// window, and the awareness must be set before the process's first one.
+	dpi.DeclareAware()
+
 	// S_FALSE, which the binding returns as an Errno, means COM was already
 	// initialised on this thread; it still wants the matching uninitialise.
 	if err := windows.CoInitializeEx(0, coinitApartmentThreaded); err != nil && err != syscall.Errno(windows.S_FALSE) {
@@ -217,12 +247,12 @@ func run(opts Options) error {
 	}
 	defer windows.CoUninitialize()
 
-	if procSetProcessDpiAwarenessContext.Find() == nil {
-		procSetProcessDpiAwarenessContext.Call(dpiPerMonitorAwareV2)
-	}
-
-	a := &app{opts: opts, origin: origin, dpi: systemDPI()}
+	a := &app{opts: opts, origin: origin, dpi: dpi.System()}
+	// No icon, or one that does not parse, is the system default: the
+	// window still opens.
+	a.icons, _ = ico.Parse(opts.Icon)
 	defer a.pin.Unpin()
+	defer a.destroyIcons()
 	current = a
 	defer func() { current = nil }()
 
@@ -255,17 +285,6 @@ func focusExisting(mini bool) {
 	procSetForegroundWindow.Call(hwnd)
 }
 
-func systemDPI() uint32 {
-	if procGetDpiForSystem.Find() != nil {
-		return 96
-	}
-	dpi, _, _ := procGetDpiForSystem.Call()
-	if dpi == 0 {
-		return 96
-	}
-	return uint32(dpi)
-}
-
 func (a *app) style() (style, exStyle uintptr) {
 	if a.opts.Mini {
 		return wsPopup | wsSysMenu | wsMinimizeBox, wsExTopmost
@@ -288,8 +307,6 @@ func (a *app) createWindow() error {
 	wc := wndClassEx{
 		WndProc:   wndProcEntry,
 		Instance:  instance,
-		Icon:      a.icon(smCxIcon),
-		IconSm:    a.icon(smCxSmIcon),
 		Cursor:    cursor,
 		ClassName: class,
 	}
@@ -299,13 +316,10 @@ func (a *app) createWindow() error {
 	}
 
 	style, exStyle := a.style()
-	cw, ch := Size(a.opts.Mini)
-	r := rect{Right: int32(Scale(cw, a.dpi)), Bottom: int32(Scale(ch, a.dpi))}
-	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle)
-	w, h := uintptr(r.Right-r.Left), uintptr(r.Bottom-r.Top)
+	w, h := a.outerSize()
 
 	x, y := uintptr(cwUseDefault), uintptr(cwUseDefault)
-	if p, ok := a.startPosition(int32(w), int32(h)); ok {
+	if p, ok := a.startPosition(w, h); ok {
 		x, y = uintptr(int(p.X)), uintptr(int(p.Y))
 	}
 	title, err := windows.UTF16PtrFromString(Title(a.opts.Mini))
@@ -313,20 +327,45 @@ func (a *app) createWindow() error {
 		return err
 	}
 	hwnd, _, callErr := procCreateWindowExW.Call(exStyle, uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)),
-		style, x, y, w, h, 0, 0, uintptr(instance), 0)
+		style, x, y, uintptr(w), uintptr(h), 0, 0, uintptr(instance), 0)
 	if hwnd == 0 {
 		return fmt.Errorf("creating the window failed: %v", callErr)
 	}
 	a.hwnd = hwnd
 	// The size above is in the system DPI. A window placed on a monitor with
-	// another scale gets no WM_DPICHANGED for where it was born, so adopt
-	// that monitor's DPI here.
-	if procGetDpiForWindow.Find() == nil {
-		if dpi, _, _ := procGetDpiForWindow.Call(hwnd); dpi != 0 {
-			a.rescale(uint32(dpi))
+	// another scale gets no WM_DPICHANGED for where it was born, so size it
+	// for that monitor here, where it stands.
+	// The start position is placed again for that size: a mini window
+	// grown where it stands would spill past the work area's corner.
+	if d := dpi.ForWindow(hwnd); d != a.dpi {
+		a.dpi = d
+		w, h := a.outerSize()
+		flags := uintptr(swpNoZOrder | swpNoActivate)
+		var p Position
+		if q, ok := a.startPosition(w, h); ok {
+			p = q
+		} else {
+			flags |= swpNoMove
 		}
+		procSetWindowPos.Call(hwnd, 0, uintptr(p.X), uintptr(p.Y), uintptr(w), uintptr(h), flags)
 	}
+	a.applyIcons()
 	return nil
+}
+
+// outerSize is the window size, frame included, that gives the mode's client
+// Size at the window's DPI. The frame is measured at that DPI too where
+// Windows can (10 version 1607 and later).
+func (a *app) outerSize() (w, h int32) {
+	style, exStyle := a.style()
+	cw, ch := Size(a.opts.Mini)
+	r := rect{Right: int32(Scale(cw, a.dpi)), Bottom: int32(Scale(ch, a.dpi))}
+	if procAdjustWindowRectExForDpi.Find() == nil {
+		procAdjustWindowRectExForDpi.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle, uintptr(a.dpi))
+	} else {
+		procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle)
+	}
+	return r.Right - r.Left, r.Bottom - r.Top
 }
 
 // startPosition is the remembered position when it is still on a screen,
@@ -350,19 +389,30 @@ func (a *app) startPosition(w, h int32) (Position, bool) {
 		int(w), int(h), Scale(miniMargin, a.dpi)), true
 }
 
-// icon makes the class icon at one system size from the .ico in Options. No
-// icon, or one that does not decode, is the system default: the window still
-// opens.
-func (a *app) icon(metric uintptr) uintptr {
-	size, _, _ := procGetSystemMetrics.Call(metric)
-	img, err := PickIcon(a.opts.Icon, int(size))
-	if err != nil || len(img.Data) == 0 {
-		return 0
+// applyIcons sets the window's small (title bar) and big (Alt+Tab, taskbar)
+// icons at the sizes for its DPI, from the .ico in Options. With no icon, or
+// one that does not decode, the window keeps the system default. A size that
+// fails keeps the icon there was.
+func (a *app) applyIcons() {
+	if len(a.icons) == 0 {
+		return
 	}
-	const iconVersion = 0x00030000
-	h, _, _ := procCreateIconFromResourceEx.Call(uintptr(unsafe.Pointer(&img.Data[0])), uintptr(len(img.Data)),
-		1, iconVersion, size, size, 0)
-	return h
+	for which, size := range [2]int{iconSmall: ico.SmallSize(a.dpi), iconBig: ico.LargeSize(a.dpi)} {
+		h, err := ico.Pick(a.icons, size).Handle(size)
+		if err != nil {
+			continue
+		}
+		procSendMessageW.Call(a.hwnd, wmSetIcon, uintptr(which), uintptr(h))
+		ico.Destroy(a.winIcons[which])
+		a.winIcons[which] = h
+	}
+}
+
+func (a *app) destroyIcons() {
+	for i, h := range a.winIcons {
+		ico.Destroy(h)
+		a.winIcons[i] = 0
+	}
 }
 
 // startWebView creates the WebView2 environment. The rest of the start-up
@@ -374,6 +424,9 @@ func (a *app) startWebView() error {
 		return err
 	}
 	envDone := newHandler(&a.pin, func(hr uintptr, env *comObject) {
+		if a.phase == phaseClosed {
+			return
+		}
 		if err := hresult(hr); err != nil || env == nil {
 			a.fail(fmt.Errorf("creating the WebView2 environment failed: %v", err))
 			return
@@ -398,6 +451,9 @@ func (a *app) startWebView() error {
 }
 
 func (a *app) controllerCreated(hr uintptr, ctl *comObject) {
+	if a.phase == phaseClosed {
+		return
+	}
 	if err := hresult(hr); err != nil || ctl == nil {
 		a.fail(fmt.Errorf("creating the WebView2 controller failed: %v", err))
 		return
@@ -418,9 +474,14 @@ func (a *app) controllerCreated(hr uintptr, ctl *comObject) {
 	}
 	a.resize()
 	_ = ctl.putBool(slotCtlPutIsVisible, true)
-	procShowWindow.Call(a.hwnd, swShow)
-	procSetForegroundWindow.Call(a.hwnd)
-	detachOwnConsole()
+	// A control created again after its browser process failed goes into
+	// the window already on the screen, which must not jump to the front.
+	if a.phase == phaseStarting {
+		a.phase = phaseShown
+		procShowWindow.Call(a.hwnd, swShow)
+		procSetForegroundWindow.Call(a.hwnd)
+		detachOwnConsole()
+	}
 }
 
 // configure turns off what a browser has and a dashboard shell must not
@@ -444,6 +505,9 @@ func (a *app) configure() error {
 		return err
 	}
 	if err := a.webview.addHandler(slotWVAddNewWindowRequested, newHandler(&a.pin, a.newWindowRequested)); err != nil {
+		return err
+	}
+	if err := a.webview.addHandler(slotWVAddProcessFailed, newHandler(&a.pin, a.processFailed)); err != nil {
 		return err
 	}
 	if a.opts.Mini {
@@ -515,6 +579,51 @@ func (a *app) messageReceived(_ uintptr, args *comObject) {
 	procPostMessageW.Call(a.hwnd, wmNCLButtonDown, htCaption, 0)
 }
 
+// processFailed applies the FailurePolicy to WebView2's ProcessFailed. The
+// recovery itself is posted to the message loop: a restart releases the very
+// control whose callback this is.
+func (a *app) processFailed(_ uintptr, args *comObject) {
+	var kind int32
+	if err := args.call(slotProcFailedArgsGetKind, uintptr(unsafe.Pointer(&kind))); err != nil {
+		return
+	}
+	f := FailureKind(kind)
+	if r := a.failures.Decide(f, time.Now()); r != RecoverNone {
+		procPostMessageW.Call(a.hwnd, wmRecover, uintptr(r), uintptr(f))
+	}
+}
+
+// recover carries out a Recovery. A reload or restart that cannot even be
+// started is given up on at once: there is nothing else to try.
+func (a *app) recover(r Recovery, f ProcessFailure) {
+	switch r {
+	case RecoverReload:
+		if a.webview == nil {
+			a.fail(fmt.Errorf("the ccdad window stopped: its WebView2 %s process failed and the page is gone", f))
+		} else if err := a.webview.call(slotWVReload); err != nil {
+			a.fail(fmt.Errorf("the ccdad window stopped: its WebView2 %s process failed and reloading the page failed: %w", f, err))
+		}
+	case RecoverRestart:
+		a.closeWebView()
+		if err := a.startWebView(); err != nil {
+			a.fail(err)
+		}
+	case RecoverGiveUp:
+		a.fail(GaveUpError(f))
+	}
+}
+
+// closeWebView closes the control and lets go of everything WebView2 lent.
+func (a *app) closeWebView() {
+	if a.controller != nil {
+		_ = a.controller.call(slotCtlClose)
+	}
+	a.webview.release()
+	a.controller.release()
+	a.environment.release()
+	a.controller, a.webview, a.environment = nil, nil, nil
+}
+
 func (a *app) resize() {
 	if a.controller == nil {
 		return
@@ -533,25 +642,38 @@ func (a *app) savePosition() {
 	}
 }
 
-// rescale keeps the window the same size in 96-DPI units when it moves to a
-// monitor with another scale. The suggested rectangle in lParam is not read:
-// lParam is a pointer for this message only, and the window procedure takes
-// it as an integer for all of them.
-func (a *app) rescale(dpi uint32) {
-	if dpi == 0 || dpi == a.dpi {
+// dpiChanged moves the window to the rectangle WM_DPICHANGED suggests for the
+// new scale, as Microsoft documents a per-monitor aware window must. Windows
+// computes it so the window keeps its size in 96-DPI units and stays under
+// the cursor while it is dragged across a monitor boundary; recomputing it
+// here would fight the drag.
+//
+// lParam points at that RECT for this message only, and the window procedure
+// receives it as an integer for all of them. It is copied out by the system
+// rather than through a uintptr-to-pointer conversion, which the Go rules
+// for unsafe.Pointer do not allow outside a call's argument list.
+func (a *app) dpiChanged(newDPI uint32, lParam uintptr) {
+	var s rect
+	procRtlMoveMemory.Call(uintptr(unsafe.Pointer(&s)), lParam, unsafe.Sizeof(s))
+	if newDPI != 0 {
+		a.dpi = newDPI
+	}
+	r := Rect{Left: int(s.Left), Top: int(s.Top), Right: int(s.Right), Bottom: int(s.Bottom)}
+	w, h := r.Size()
+	if w <= 0 || h <= 0 {
 		return
 	}
-	var r rect
-	procGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)))
-	w := int(r.Right-r.Left) * int(dpi) / int(a.dpi)
-	h := int(r.Bottom-r.Top) * int(dpi) / int(a.dpi)
-	a.dpi = dpi
-	procSetWindowPos.Call(a.hwnd, 0, uintptr(int(r.Left)), uintptr(int(r.Top)), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
+	procSetWindowPos.Call(a.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(w), uintptr(h), swpNoZOrder|swpNoActivate)
+	a.applyIcons()
 }
 
-// fail records the first start-up error and closes the window, which ends
-// the message loop and returns the error from Run.
+// fail records the first error and closes the window, which ends the message
+// loop and returns the error from Run. Once the window is closed there is
+// nothing left to fail: the user closing it is not an error.
 func (a *app) fail(err error) {
+	if a.phase == phaseClosed {
+		return
+	}
 	if a.err == nil {
 		a.err = err
 	}
@@ -575,16 +697,14 @@ func wndProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		case wmExitSizeMove:
 			a.savePosition()
 		case wmDPIChanged:
-			a.rescale(uint32(wParam >> 16 & 0xFFFF))
+			a.dpiChanged(dpi.FromWParam(wParam), lParam)
+			return 0
+		case wmRecover:
+			a.recover(Recovery(wParam), ProcessFailure(lParam))
 			return 0
 		case wmDestroy:
-			if a.controller != nil {
-				_ = a.controller.call(slotCtlClose)
-			}
-			a.webview.release()
-			a.controller.release()
-			a.environment.release()
-			a.controller, a.webview, a.environment = nil, nil, nil
+			a.phase = phaseClosed
+			a.closeWebView()
 			procPostQuitMessage.Call(0)
 			return 0
 		}

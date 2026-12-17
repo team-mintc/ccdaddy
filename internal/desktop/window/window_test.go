@@ -1,11 +1,11 @@
 package window
 
 import (
-	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestModesAreSeparateInstances(t *testing.T) {
@@ -160,68 +160,91 @@ func TestAnUnreadableStateFileIsNoPosition(t *testing.T) {
 	}
 }
 
-// ico builds an .ico file holding one image per width, each image's bytes
-// being its width repeated, so a test can tell which one came back.
-func ico(widths ...int) []byte {
-	head := make([]byte, 6+16*len(widths))
-	binary.LittleEndian.PutUint16(head[2:], 1)
-	binary.LittleEndian.PutUint16(head[4:], uint16(len(widths)))
-	var body []byte
-	for i, w := range widths {
-		e := head[6+16*i:]
-		b := byte(w)
-		if w == 256 {
-			b = 0
-		}
-		e[0], e[1] = b, b
-		img := []byte{byte(w), byte(w), byte(w)}
-		binary.LittleEndian.PutUint32(e[8:], uint32(len(img)))
-		binary.LittleEndian.PutUint32(e[12:], uint32(len(head)+len(body)))
-		body = append(body, img...)
-	}
-	return append(head, body...)
-}
-
-func TestPickIconChoosesTheBestFit(t *testing.T) {
-	file := ico(16, 32, 48, 256)
-	for _, c := range []struct{ size, want int }{
-		{16, 16}, {32, 32}, {48, 48},
-		{24, 32},   // the smallest larger one scales down best
-		{40, 48},   //
-		{64, 256},  // 256 is stored as 0
-		{512, 256}, // nothing larger: the largest
-		{8, 16},
+func TestRectSizeIsRightMinusLeft(t *testing.T) {
+	for _, c := range []struct {
+		r    Rect
+		w, h int
+	}{
+		{Rect{Left: 100, Top: 50, Right: 1750, Bottom: 1240}, 1650, 1190},
+		// WM_DPICHANGED's suggestion on a monitor left of the primary.
+		{Rect{Left: -1700, Top: -20, Right: -50, Bottom: 1170}, 1650, 1190},
+		{Rect{}, 0, 0},
 	} {
-		img, err := PickIcon(file, c.size)
-		if err != nil {
-			t.Fatalf("PickIcon(%d): %v", c.size, err)
+		if w, h := c.r.Size(); w != c.w || h != c.h {
+			t.Errorf("%+v.Size() = %dx%d, want %dx%d", c.r, w, h, c.w, c.h)
 		}
-		if img.Width != c.want || img.Height != c.want || int(img.Data[0]) != c.want%256 {
-			t.Errorf("PickIcon(%d) = %dx%d, want %d", c.size, img.Width, img.Height, c.want)
-		}
-	}
-	if img, _ := PickIcon(ico(48, 16), 4); img.Width != 16 {
-		t.Errorf("below every size, PickIcon = %d, want the smallest, 16", img.Width)
 	}
 }
 
-func TestPickIconRefusesMalformedFiles(t *testing.T) {
-	good := ico(32)
-	pastEnd := append([]byte(nil), good...)
-	binary.LittleEndian.PutUint32(pastEnd[6+12:], uint32(len(good)))
-	huge := append([]byte(nil), good...)
-	binary.LittleEndian.PutUint32(huge[6+8:], 0xFFFFFFFF)
-	for name, data := range map[string][]byte{
-		"empty":          nil,
-		"png signature":  []byte("\x89PNG\r\n\x1a\n"),
-		"cursor type":    {0, 0, 2, 0, 1, 0},
-		"no images":      {0, 0, 1, 0, 0, 0},
-		"truncated dir":  good[:10],
-		"offset at end":  pastEnd,
-		"size overflows": huge,
+func TestFailureKindMapsWebView2Kinds(t *testing.T) {
+	for kind, want := range map[int32]ProcessFailure{
+		0:  FailureBrowser, // BROWSER_PROCESS_EXITED
+		1:  FailureRender,  // RENDER_PROCESS_EXITED
+		2:  FailureRender,  // RENDER_PROCESS_UNRESPONSIVE
+		3:  FailureOther,   // FRAME_RENDER_PROCESS_EXITED
+		4:  FailureOther,   // UTILITY_PROCESS_EXITED
+		6:  FailureOther,   // GPU_PROCESS_EXITED
+		9:  FailureOther,   // UNKNOWN_PROCESS_EXITED
+		99: FailureOther,
 	} {
-		if _, err := PickIcon(data, 32); err == nil {
-			t.Errorf("%s: PickIcon accepted it", name)
+		if got := FailureKind(kind); got != want {
+			t.Errorf("FailureKind(%d) = %v, want %v", kind, got, want)
+		}
+	}
+}
+
+func TestFailurePolicyRecoversOnceThenGivesUp(t *testing.T) {
+	t0 := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
+	type step struct {
+		at   time.Duration
+		f    ProcessFailure
+		want Recovery
+	}
+	for name, steps := range map[string][]step{
+		"a renderer is reloaded, then given up on": {
+			{0, FailureRender, RecoverReload},
+			{10 * time.Second, FailureRender, RecoverGiveUp},
+		},
+		"the browser is restarted, then given up on": {
+			{0, FailureBrowser, RecoverRestart},
+			{RecoveryWindow - time.Second, FailureBrowser, RecoverGiveUp},
+		},
+		"a renderer failing after a browser restart still counts": {
+			{0, FailureBrowser, RecoverRestart},
+			{5 * time.Second, FailureRender, RecoverGiveUp},
+		},
+		"a failure after the window is a new incident": {
+			{0, FailureRender, RecoverReload},
+			{RecoveryWindow, FailureRender, RecoverReload},
+			{RecoveryWindow + 30*time.Second, FailureBrowser, RecoverGiveUp},
+		},
+		"helper processes are left to WebView2 and do not count": {
+			{0, FailureOther, RecoverNone},
+			{time.Second, FailureRender, RecoverReload},
+			{2 * time.Second, FailureOther, RecoverNone},
+			{RecoveryWindow + 2*time.Second, FailureRender, RecoverReload},
+		},
+		"nothing more after giving up": {
+			{0, FailureRender, RecoverReload},
+			{time.Second, FailureRender, RecoverGiveUp},
+			{2 * time.Second, FailureRender, RecoverNone},
+			{time.Hour, FailureBrowser, RecoverNone},
+		},
+	} {
+		var p FailurePolicy
+		for i, s := range steps {
+			if got := p.Decide(s.f, t0.Add(s.at)); got != s.want {
+				t.Errorf("%s: step %d (%v at %v) = %v, want %v", name, i, s.f, s.at, got, s.want)
+			}
+		}
+	}
+}
+
+func TestGaveUpErrorNamesTheProcessAndTheWayBack(t *testing.T) {
+	msg := GaveUpError(FailureRender).Error()
+	for _, want := range []string{"renderer", "ccdad app"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("%q does not mention %q", msg, want)
 		}
 	}
 }

@@ -4,15 +4,14 @@
 //
 // Everything a test can reach lives in this file and builds on every
 // platform: the window's geometry and names, which URL it will load and where
-// a navigation may go, the remembered position, and the icon chosen out of an
-// .ico file. window_windows.go and webview2_windows.go are the only code that
+// a navigation may go, the remembered position, and what to do when a WebView2
+// process fails. window_windows.go and webview2_windows.go are the only code that
 // talks to the operating system, and nothing in them runs before Run is
 // called -- no package init, no COM apartment, no locked thread -- so linking
 // this package into the headless binary changes nothing about it.
 package window
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/team-mintc/ccdaddy/internal/atomicfile"
 )
@@ -91,6 +91,9 @@ const miniMargin = 16
 
 // Rect is a screen rectangle in pixels; Right and Bottom are exclusive.
 type Rect struct{ Left, Top, Right, Bottom int }
+
+// Size is the rectangle's width and height.
+func (r Rect) Size() (width, height int) { return r.Right - r.Left, r.Bottom - r.Top }
 
 // Corner places a w x h window margin pixels inside the bottom-right corner of
 // work, the screen area the taskbar leaves -- where a desktop widget sits. A
@@ -251,57 +254,91 @@ func SavePosition(dir string, mini bool, p Position) error {
 	return atomicfile.WriteFile(path, append(data, '\n'), 0o600)
 }
 
-// IconImage is one image inside an .ico file.
-type IconImage struct {
-	Width, Height int
-	// Data is the image resource itself: a PNG stream or a BMP without its
-	// file header, which is what CreateIconFromResourceEx takes.
-	Data []byte
+// ProcessFailure is which WebView2 process failed, as far as the window cares.
+type ProcessFailure int
+
+const (
+	// FailureOther is a process WebView2 restarts by itself (GPU, utility,
+	// a frame's renderer); the page carries on.
+	FailureOther ProcessFailure = iota
+	// FailureBrowser is the browser process: the control is gone and only a
+	// new environment and controller bring the page back.
+	FailureBrowser
+	// FailureRender is the page's renderer exiting or hanging: the control
+	// is blank until the page is reloaded.
+	FailureRender
+)
+
+func (f ProcessFailure) String() string {
+	switch f {
+	case FailureBrowser:
+		return "browser"
+	case FailureRender:
+		return "renderer"
+	}
+	return "helper"
 }
 
-// PickIcon chooses the image in an .ico file that best fits a square of size
-// pixels: an exact match, else the smallest larger one (scaled down), else the
-// largest. A malformed file is an error, never a panic.
-func PickIcon(ico []byte, size int) (IconImage, error) {
-	const header, entry = 6, 16
-	if len(ico) < header || binary.LittleEndian.Uint16(ico[0:]) != 0 || binary.LittleEndian.Uint16(ico[2:]) != 1 {
-		return IconImage{}, errors.New("not an .ico file")
+// FailureKind maps COREWEBVIEW2_PROCESS_FAILED_KIND, the value a ProcessFailed
+// event carries, to what the window does about it.
+func FailureKind(kind int32) ProcessFailure {
+	switch kind {
+	case 0: // BROWSER_PROCESS_EXITED
+		return FailureBrowser
+	case 1, 2: // RENDER_PROCESS_EXITED, RENDER_PROCESS_UNRESPONSIVE
+		return FailureRender
 	}
-	count := int(binary.LittleEndian.Uint16(ico[4:]))
-	if count == 0 || len(ico) < header+count*entry {
-		return IconImage{}, errors.New("the .ico directory is truncated")
+	return FailureOther
+}
+
+// Recovery is what the window does about a failed process.
+type Recovery int
+
+const (
+	// RecoverNone leaves it to WebView2.
+	RecoverNone Recovery = iota
+	// RecoverReload reloads the page in the same control.
+	RecoverReload
+	// RecoverRestart closes the control and creates it again.
+	RecoverRestart
+	// RecoverGiveUp closes the window and says why, rather than leave a
+	// blank one on the screen.
+	RecoverGiveUp
+)
+
+// RecoveryWindow is how soon after a recovery a second failure means the
+// recovery did not work.
+const RecoveryWindow = time.Minute
+
+// FailurePolicy decides how the window answers WebView2's ProcessFailed: a
+// failure that blanks the page is recovered from once, and a second one
+// within RecoveryWindow of that recovery gives up. A failure after the window
+// has passed is a new incident and is recovered from again. The zero value
+// is ready to use.
+type FailurePolicy struct {
+	lastRecovery time.Time
+	recovered    bool
+	gaveUp       bool
+}
+
+// Decide is the answer to failure f at now.
+func (p *FailurePolicy) Decide(f ProcessFailure, now time.Time) Recovery {
+	if p.gaveUp || f == FailureOther {
+		return RecoverNone
 	}
-	// rank orders candidates: an exact fit, then larger ones nearest first,
-	// then smaller ones nearest first. Lower wins.
-	rank := func(w int) [2]int {
-		switch {
-		case w == size:
-			return [2]int{0, 0}
-		case w > size:
-			return [2]int{1, w - size}
-		}
-		return [2]int{2, size - w}
+	if p.recovered && now.Sub(p.lastRecovery) < RecoveryWindow {
+		p.gaveUp = true
+		return RecoverGiveUp
 	}
-	var best IconImage
-	found := false
-	for i := 0; i < count; i++ {
-		e := ico[header+i*entry:]
-		w, h := int(e[0]), int(e[1])
-		if w == 0 {
-			w = 256
-		}
-		if h == 0 {
-			h = 256
-		}
-		n := int(binary.LittleEndian.Uint32(e[8:]))
-		off := int(binary.LittleEndian.Uint32(e[12:]))
-		if n <= 0 || off < 0 || off > len(ico) || n > len(ico)-off {
-			return IconImage{}, fmt.Errorf("the .ico image %d lies outside the file", i)
-		}
-		c := IconImage{Width: w, Height: h, Data: ico[off : off+n]}
-		if r, b := rank(c.Width), rank(best.Width); !found || r[0] < b[0] || (r[0] == b[0] && r[1] < b[1]) {
-			best, found = c, true
-		}
+	p.recovered, p.lastRecovery = true, now
+	if f == FailureBrowser {
+		return RecoverRestart
 	}
-	return best, nil
+	return RecoverReload
+}
+
+// GaveUpError is the error a window that gave up returns, and the text of the
+// message it shows.
+func GaveUpError(f ProcessFailure) error {
+	return fmt.Errorf("the ccdad window stopped: its WebView2 %s process failed again soon after the window recovered from the last failure; run `ccdad app` to open it again", f)
 }

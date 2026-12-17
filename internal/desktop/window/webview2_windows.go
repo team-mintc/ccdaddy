@@ -40,7 +40,9 @@ const (
 	slotWVGetSettings                         = 3
 	slotWVNavigate                            = 5
 	slotWVAddNavigationStarting               = 7
+	slotWVAddProcessFailed                    = 25
 	slotWVAddScriptToExecuteOnDocumentCreated = 27
+	slotWVReload                              = 31
 	slotWVAddWebMessageReceived               = 34
 	slotWVAddNewWindowRequested               = 44
 
@@ -57,6 +59,9 @@ const (
 	// ICoreWebView2NewWindowRequestedEventArgs
 	slotNewWinArgsGetURI     = 3
 	slotNewWinArgsPutHandled = 6
+
+	// ICoreWebView2ProcessFailedEventArgs
+	slotProcFailedArgsGetKind = 3
 
 	// ICoreWebView2WebMessageReceivedEventArgs
 	slotMsgArgsTryGetWebMessageAsString = 5

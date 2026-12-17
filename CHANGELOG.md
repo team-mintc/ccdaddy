@@ -67,7 +67,14 @@ must reference accounts by `uuid` or `alias`.
   naming the Evergreen runtime download and exits 4. On macOS the command
   opens `Ccdad.app`, and on Linux it runs `ccdad-desktop` from `PATH`; when
   either is missing it says what to install. A machine without a desktop
-  session is refused with exit 4 and the detection's reason.
+  session is refused with exit 4 and the detection's reason. The Windows
+  window is per-monitor DPI aware: moved to a monitor with another scale, it
+  takes the size and position Windows suggests for it and redraws its icons
+  for that scale. When WebView2's
+  browser or page process fails, the window recovers once (a reload, or a
+  new control for a lost browser process); a second failure within a minute
+  closes it with a message saying so and a non-zero exit, rather than leave a
+  blank window.
   `THIRD-PARTY-LICENSES.txt` now also reproduces the notice for Microsoft's
   WebView2 loader, which the Windows binary embeds.
 
@@ -92,7 +99,10 @@ must reference accounts by `uuid` or `alias`.
   with the health proof before it sends the token, follows `/v1/events` and
   reconnects with backoff. It is built into the same binary with no cgo: the
   Windows icon is `Shell_NotifyIconW`, the Linux one a StatusNotifierItem with
-  a `com.canonical.dbusmenu` menu over the session bus. It exits with status
+  a `com.canonical.dbusmenu` menu over the session bus. On Windows the tray
+  is per-monitor DPI aware and draws the icon from the image that fits the
+  scaled small-icon size, again when the scale changes or Explorer restarts,
+  rather than stretch the 16 px one. It exits with status
   4 when the desktop is off, including when the config file cannot be read.
   On a Linux desktop with no StatusNotifierItem host (stock GNOME) it opens
   the window once instead. On macOS it exits with status 4 and names

@@ -2,7 +2,6 @@ package tray
 
 import (
 	"context"
-	"encoding/binary"
 	"sync"
 	"testing"
 	"testing/fstest"
@@ -233,60 +232,9 @@ func TestUTF16FixedFitsTheFieldWithoutSplittingASurrogate(t *testing.T) {
 	}
 }
 
-// ico builds an .ico container around opaque image payloads. The payloads
-// are never decoded; only the directory is under test.
-func ico(sizes []int, payloads [][]byte) []byte {
-	head := make([]byte, 6+16*len(sizes))
-	binary.LittleEndian.PutUint16(head[2:], 1)
-	binary.LittleEndian.PutUint16(head[4:], uint16(len(sizes)))
-	off := len(head)
-	var body []byte
-	for i, s := range sizes {
-		e := head[6+16*i:]
-		e[0], e[1] = byte(s%256), byte(s%256)
-		binary.LittleEndian.PutUint32(e[8:], uint32(len(payloads[i])))
-		binary.LittleEndian.PutUint32(e[12:], uint32(off+len(body)))
-		body = append(body, payloads[i]...)
-	}
-	return append(head, body...)
-}
-
-func TestParseICOAndPickTheSmallestImageThatIsLargeEnough(t *testing.T) {
-	b := ico([]int{16, 32, 24, 256}, [][]byte{{1}, {2, 2}, {3, 3, 3}, {4}})
-	imgs, err := parseICO(b)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(imgs) != 4 || imgs[3].width != 256 {
-		t.Fatalf("parsed %+v", imgs)
-	}
-	for _, tt := range []struct{ want, width int }{{16, 16}, {20, 24}, {24, 24}, {33, 256}, {300, 256}} {
-		if got := pickICO(imgs, tt.want); got.width != tt.width {
-			t.Errorf("pickICO(%d) = %d, want %d", tt.want, got.width, tt.width)
-		}
-	}
-	if got := pickICO(imgs, 20); len(got.data) != 3 || got.data[0] != 3 {
-		t.Errorf("the 24px payload was not the one returned: %v", got.data)
-	}
-}
-
-func TestParseICORefusesWhatIsNotAnICO(t *testing.T) {
-	good := ico([]int{16}, [][]byte{{1, 2, 3}})
-	truncated := append([]byte(nil), good...)
-	binary.LittleEndian.PutUint32(truncated[6+8:], 1000) // size past the end
-	for name, b := range map[string][]byte{
-		"empty":              nil,
-		"a png":              []byte("\x89PNG\r\n\x1a\n...."),
-		"no images":          {0, 0, 1, 0, 0, 0},
-		"image past the end": truncated,
-	} {
-		if _, err := parseICO(b); err == nil {
-			t.Errorf("%s: parsed", name)
-		}
-	}
-	if _, err := parseICO(good); err != nil {
-		t.Errorf("good: %v", err)
-	}
+// TestLoadICOsNeedsEveryState fails the tray at start when an icon is
+// missing, rather than at the first state change that wants it.
+func TestLoadICOsNeedsEveryState(t *testing.T) {
 	if _, err := loadICOs(fstest.MapFS{}); err == nil {
 		t.Error("loadICOs with no files succeeded")
 	}
