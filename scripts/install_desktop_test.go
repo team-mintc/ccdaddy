@@ -23,6 +23,12 @@ import (
 // scripts/build-desktop-linux.sh lays it out: an install prefix.
 func desktopTarball(t *testing.T, marker string) []byte {
 	t.Helper()
+	return desktopTarballHolding(t, "#!/bin/sh\necho "+marker+"\n")
+}
+
+// desktopTarballHolding is desktopTarball with window as bin/ccdad-desktop.
+func desktopTarballHolding(t *testing.T, window string) []byte {
+	t.Helper()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
@@ -31,7 +37,7 @@ func desktopTarball(t *testing.T, marker string) []byte {
 		mode int64
 		body string
 	}{
-		{"bin/ccdad-desktop", 0o755, "#!/bin/sh\necho " + marker + "\n"},
+		{"bin/ccdad-desktop", 0o755, window},
 		{"share/applications/ccdad.desktop", 0o644, "[Desktop Entry]\nExec=ccdad-desktop\n"},
 		{"share/icons/hicolor/16x16/apps/ccdad.png", 0o644, "png"},
 	} {

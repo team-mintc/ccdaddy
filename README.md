@@ -101,6 +101,21 @@ Headless machines and SSH sessions get the binary and nothing more.
 `ccdad desktop autostart off` removes the login entry, and `ccdad uninstall`
 removes everything the desktop install added.
 
+### Debian and Ubuntu packages
+
+Each release also publishes `ccdad_<version>_<arch>.deb`, the command line
+alone, and `ccdad-desktop_<version>_<arch>.deb`, the window with its menu entry
+and a tray autostart entry for every user, for amd64 and arm64. Both are listed
+in the signed `sha256sums.txt`.
+
+```sh
+sudo apt install ./ccdad_<version>_<arch>.deb ./ccdad-desktop_<version>_<arch>.deb
+```
+
+A packaged ccdad belongs to dpkg: install a newer `.deb` the same way to
+upgrade, and `sudo apt remove ccdad-desktop ccdad` to remove it. `ccdad update`
+and `ccdad uninstall` leave `/usr/bin/ccdad` alone.
+
 ### Installer options
 
 | Environment variable | Meaning | Default |

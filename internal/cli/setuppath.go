@@ -699,12 +699,7 @@ func runSetupPath(cmd *cobra.Command, opts setupPathOptions) error {
 // shellenvHint is the package manager's own instruction for putting its
 // directory on PATH. Naming ccdad's block instead would tell the user to fix
 // one symptom of a shell that has not run `brew shellenv` at all.
-func shellenvHint(owner string) string {
-	if owner == "Scoop" {
-		return "`scoop reset ccdad`"
-	}
-	return "`eval \"$(brew shellenv)\"` from your shell startup file"
-}
+func shellenvHint(owner string) string { return packageManagerHints[owner].shellenv }
 
 // configHome is $XDG_CONFIG_HOME, or ~/.config.
 //

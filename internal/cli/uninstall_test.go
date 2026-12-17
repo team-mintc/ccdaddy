@@ -391,11 +391,82 @@ func TestUninstallRefusesToDeleteAPackageManagerBinary(t *testing.T) {
 	}
 }
 
+// stubDpkgList points packageManagerOwning at a dpkg info directory of the
+// test's own, holding a ccdad.list naming paths -- or, with none, no list at
+// all, which is every machine ccdad was not installed on by dpkg.
+func stubDpkgList(t *testing.T, paths ...string) {
+	t.Helper()
+	dir := t.TempDir()
+	if len(paths) > 0 {
+		list := strings.Join(paths, "\n") + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "ccdad.list"), []byte(list), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := dpkgInfoDir
+	t.Cleanup(func() { dpkgInfoDir = saved })
+	dpkgInfoDir = dir
+}
+
+// A ccdad from the .deb lives at /usr/bin/ccdad, and dpkg's records name it.
+// Deleting it leaves `dpkg -l` reporting a package whose binary is gone, and
+// apt's next install of ccdad-desktop believes its dependency is met.
+func TestUninstallRefusesToDeleteADpkgBinary(t *testing.T) {
+	isolate(t)
+	stubDaemonWorld(t, &fakeDaemon{})
+	stubEnvironment(t, false, false)
+	t.Setenv("HOMEBREW_PREFIX", "")
+	t.Setenv("SCOOP", "")
+	seedAccount(t, "u-1", "work@example.com")
+	bin := fakeBinary(t)
+	stubDpkgList(t, "/.", "/usr", "/usr/bin", bin, "/usr/share/doc/ccdad/copyright")
+	stubExecutable(t, bin)
+
+	code, _, errOut, top := runRoot(t, "uninstall", "--yes")
+	if code != ExitOK {
+		t.Fatalf("exit = %d, want %d\n%s%s", code, ExitOK, errOut, top)
+	}
+	if _, err := os.Stat(bin); err != nil {
+		t.Fatalf("uninstall deleted a dpkg-owned binary: %v", err)
+	}
+	if !strings.Contains(errOut, "dpkg owns "+bin+", so it was left alone — remove it with 'sudo apt remove ccdad'.") {
+		t.Errorf("the user is not told to remove it through apt:\n%s", errOut)
+	}
+	if _, err := os.Stat(mustPath(ccpath.StoreHome())); !os.IsNotExist(err) {
+		t.Error("refusing the binary also stopped the store being removed")
+	}
+}
+
+// Every row of packageManagerHints has its own command for each of the three
+// verbs: an empty one prints "run ." to a user who asked what to do, and one
+// that repeats another manager's command, or another verb's, sends them to a
+// tool they do not have or does the opposite of what they asked.
+// TestPackageManagerOwning checks that every manager it sees named has a row.
+func TestEveryPackageManagerHasItsOwnHints(t *testing.T) {
+	seen := map[string]string{}
+	for owner := range packageManagerHints {
+		for verb, hint := range map[string]string{
+			"uninstall": uninstallHint(owner),
+			"upgrade":   upgradeHint(owner),
+			"shellenv":  shellenvHint(owner),
+		} {
+			if hint == "" {
+				t.Errorf("%s has no %s hint", owner, verb)
+			}
+			if other, dup := seen[hint]; dup {
+				t.Errorf("%s's %s hint %q is also %s", owner, verb, hint, other)
+			}
+			seen[hint] = owner + " " + verb
+		}
+	}
+}
+
 func TestPackageManagerOwning(t *testing.T) {
 	cases := []struct {
 		name string
 		exe  string
 		env  map[string]string
+		dpkg []string // ccdad.list, or nil for no list
 		want string
 	}{
 		{name: "a homebrew prefix from the environment", exe: "/opt/brew/bin/ccdad",
@@ -415,14 +486,34 @@ func TestPackageManagerOwning(t *testing.T) {
 		{name: "a directory whose name merely starts like a prefix", exe: "/opt/homebrewery/bin/ccdad", want: ""},
 		{name: "the same trap on the environment prefix", exe: "/opt/brewery/bin/ccdad",
 			env: map[string]string{"HOMEBREW_PREFIX": "/opt/brew"}, want: ""},
+		{name: "what the .deb installs", exe: "/usr/bin/ccdad",
+			dpkg: []string{"/.", "/usr", "/usr/bin", "/usr/bin/ccdad", "/usr/share/doc/ccdad/copyright"}, want: "dpkg"},
+		// /usr/bin is everybody's. A ccdad copied there by hand, on a machine
+		// with no ccdad package, is the user's to delete.
+		{name: "a hand-copied /usr/bin ccdad", exe: "/usr/bin/ccdad", want: ""},
+		// The package is installed but this is another copy of ccdad: the list
+		// names the file dpkg unpacked, not every ccdad on the machine.
+		{name: "a second ccdad beside the package", exe: "/usr/local/bin/ccdad",
+			dpkg: []string{"/usr/bin/ccdad"}, want: ""},
+		// Whole lines, not prefixes: a list naming only a longer path does not
+		// claim the shorter one.
+		{name: "a list naming only a longer path", exe: "/usr/bin/ccdad",
+			dpkg: []string{"/usr/bin/ccdad-desktop"}, want: ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOMEBREW_PREFIX", "")
+			t.Setenv("SCOOP", "")
+			stubDpkgList(t, tc.dpkg...)
 			for k, v := range tc.env {
 				t.Setenv(k, v)
 			}
-			if got := packageManagerOwning(tc.exe); got != tc.want {
+			got := packageManagerOwning(tc.exe)
+			if got != tc.want {
 				t.Errorf("packageManagerOwning(%q) = %q, want %q", tc.exe, got, tc.want)
+			}
+			if _, ok := packageManagerHints[got]; got != "" && !ok {
+				t.Errorf("packageManagerOwning names %q, which has no row in packageManagerHints", got)
 			}
 		})
 	}

@@ -629,18 +629,52 @@ func describeBinary(exe string, exeErr error, owner string) string {
 	return ""
 }
 
-func uninstallHint(owner string) string {
-	if owner == "Scoop" {
-		return "'scoop uninstall ccdad'"
-	}
-	return "'brew uninstall ccdad'"
+func uninstallHint(owner string) string { return packageManagerHints[owner].uninstall }
+
+// packageManagerHints is each package manager's own command for the three
+// things ccdad declines to do to a binary that manager owns: remove it
+// (uninstall), replace it (update) and put its directory on PATH (setup-path).
+// One row per name packageManagerOwning can return; the three verbs are kept
+// apart because a user told to run `brew uninstall` when they asked to upgrade
+// would do it.
+//
+// dpkg has no upgrade command of its own for ccdad: the package comes from the
+// release page rather than from an apt repository, so `apt upgrade` would find
+// nothing newer, and the newer .deb is what has to be installed -- with the
+// newer ccdad-desktop beside it, which depends on ccdad of its own version and
+// which apt would otherwise offer to remove. The package puts ccdad in
+// /usr/bin, so a shell that cannot find it has lost /usr/bin from its PATH.
+var packageManagerHints = map[string]struct{ uninstall, upgrade, shellenv string }{
+	"Homebrew": {
+		uninstall: "'brew uninstall ccdad'",
+		upgrade:   "'brew upgrade ccdad'",
+		shellenv:  "`eval \"$(brew shellenv)\"` from your shell startup file",
+	},
+	"Scoop": {
+		uninstall: "'scoop uninstall ccdad'",
+		upgrade:   "'scoop update ccdad'",
+		shellenv:  "`scoop reset ccdad`",
+	},
+	"dpkg": {
+		uninstall: "'sudo apt remove ccdad'",
+		upgrade: "'sudo apt install ./ccdad_<version>_<arch>.deb' with the newer .deb from the releases page " +
+			"(and ./ccdad-desktop_<version>_<arch>.deb in the same command, if ccdad-desktop is installed)",
+		shellenv: "`export PATH=\"/usr/bin:$PATH\"` from your shell startup file",
+	},
 }
 
 // packageManagerOwning names the package manager that installed exe, or "".
 //
-// Deleting a Homebrew- or Scoop-owned binary is worse than leaving it: the
-// manager goes on believing ccdad is installed, `brew list` still names it, and
-// the next upgrade reinstates a binary the user thought they had removed.
+// Deleting a Homebrew-, Scoop- or dpkg-owned binary is worse than leaving it:
+// the manager goes on believing ccdad is installed, `brew list` or `dpkg -l`
+// still names it, and the next upgrade reinstates a binary the user thought
+// they had removed. Replacing one in place is the same mistake from the other
+// side: dpkg's checksums then describe a file that is no longer there.
+//
+// dpkg is asked by its own record rather than by a path prefix, because the
+// package installs to /usr/bin, a directory every distribution also fills by
+// hand: a ccdad copied there by install.sh is the user's to delete, and one
+// unpacked there by `apt install ./ccdad_….deb` is not.
 //
 // The matching is by whole path SEGMENT, and it is spelled by hand rather than
 // with filepath, for the same reason internal/daemon's event name is: filepath's
@@ -669,7 +703,36 @@ func packageManagerOwning(exe string) string {
 			return "Scoop"
 		}
 	}
+	if dpkgLists(exe) {
+		return "dpkg"
+	}
 	return ""
+}
+
+// dpkgInfoDir is where dpkg keeps the file list of every package it installed.
+// A seam, so a test can describe a dpkg-installed ccdad on a machine with no
+// dpkg, and so no test reads the machine's own record.
+var dpkgInfoDir = "/var/lib/dpkg/info"
+
+// dpkgLists reports whether dpkg's file list for the ccdad package names exe.
+//
+// The list is one absolute path per line, exactly as the package unpacked it,
+// and the comparison is of whole lines: /usr/bin/ccdad-desktop, which the
+// ccdad-desktop package lists in a file of its own, must not answer for
+// /usr/bin/ccdad. exe is compared as given; every caller hands over the path
+// the kernel resolved, which on a merged-/usr system is the /usr/bin spelling
+// the package itself uses. No list, or one that cannot be read, is no claim.
+func dpkgLists(exe string) bool {
+	data, err := os.ReadFile(filepath.Join(dpkgInfoDir, "ccdad.list"))
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if listed := strings.TrimSpace(line); listed != "" && filepath.Clean(listed) == filepath.Clean(exe) {
+			return true
+		}
+	}
+	return false
 }
 
 // underPath reports whether p sits inside prefix, comparing whole segments.

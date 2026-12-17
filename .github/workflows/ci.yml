@@ -27,10 +27,12 @@
 #   desktop-linux
 #           ccdad-desktop, the Linux window, on an amd64 and an arm64 runner:
 #           its own module's vet and race suite, the release tarball built by
-#           scripts/build-desktop-linux.sh, and that tarball opened under a
-#           virtual X server by scripts/smoke-desktop-linux.sh. It links GTK
-#           and WebKitGTK through cgo, so it builds only natively and the root
-#           module's ./... never reaches it.
+#           scripts/build-desktop-linux.sh, that tarball opened under a
+#           virtual X server by scripts/smoke-desktop-linux.sh, and the two
+#           Debian packages built from it by packaging/deb/build-deb.sh and
+#           read back with dpkg-deb. It links GTK and WebKitGTK through cgo,
+#           so it builds only natively and the root module's ./... never
+#           reaches it.
 #   macos-app
 #           Ccdad.app: CcdadKit's `swift test` and macos/build.sh, the
 #           headless xcodebuild of the app and its widget, ad-hoc signed.
@@ -272,6 +274,34 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
         run: scripts/smoke-desktop-linux.sh "$RUNNER_TEMP/dist/ccdad-desktop-linux-$ARCH.tar.gz"
+      # The release builds these in its publish job, from the binaries it
+      # publishes; this is the same script on the same tarball, so a package
+      # dpkg cannot read, or one missing a file, is found on a commit rather
+      # than on a tag. The version is a fixed one: a shallow checkout has no
+      # tag for the tarball's own stamp to be a release version.
+      - name: Package it
+        env:
+          ARCH: ${{ matrix.arch }}
+          DEB_MAINTAINER: ccdaddy maintainers <noreply@github.com>
+        run: |
+          set -euo pipefail
+          dist=$RUNNER_TEMP/dist
+          CGO_ENABLED=0 go build -trimpath -o "$dist/ccdad-linux-$ARCH" ./cmd/ccdad
+          packaging/deb/build-deb.sh 0.0.0-ci "$ARCH" "$dist/ccdad-linux-$ARCH" "$dist/ccdad-desktop-linux-$ARCH.tar.gz" "$dist"
+          core=$dist/ccdad_0.0.0-ci_$ARCH.deb
+          desk=$dist/ccdad-desktop_0.0.0-ci_$ARCH.deb
+          # Into variables before grep, so grep -q closing the pipe early
+          # cannot fail the step under pipefail.
+          for deb in "$core" "$desk"; do
+            dpkg-deb --info "$deb"
+          done
+          core_files=$(dpkg-deb --contents "$core")
+          desk_files=$(dpkg-deb --contents "$desk")
+          printf '%s\n' "$core_files" "$desk_files"
+          grep -q ' \./usr/bin/ccdad$' <<<"$core_files"
+          grep -q ' \./usr/bin/ccdad-desktop$' <<<"$desk_files"
+          grep -q ' \./etc/xdg/autostart/ccdad-tray\.desktop$' <<<"$desk_files"
+          grep -q '^ccdad (= 0\.0\.0~ci), libc6 (>= 2\.' <<<"$(dpkg-deb --field "$desk" Depends)"
 
   macos-app:
     name: macOS app

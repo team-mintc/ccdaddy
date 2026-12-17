@@ -205,6 +205,22 @@ must reference accounts by `uuid` or `alias`.
   digest) and `packaging/deb/build-deb.sh`, which builds two Debian packages:
   `ccdad` alone, with no dependencies, and `ccdad-desktop` with the window,
   its menu entry and icons, and a machine-wide autostart entry for the tray.
+- **Releases carry the Debian packages.** Each release now also ships
+  `ccdad_<version>_<arch>.deb` and `ccdad-desktop_<version>_<arch>.deb` for
+  amd64 and arm64, listed in `sha256sums.txt` and so covered by the same
+  signature and attestation. They are built in the publish job from the
+  release's own `ccdad-linux-<arch>`, so the ccdad a package installs is the
+  published binary byte for byte. Every commit's CI builds both packages on
+  each Linux desktop runner and reads them back with `dpkg-deb`.
+- **`ccdad update` and `ccdad uninstall` leave a dpkg-installed ccdad
+  alone.** A ccdad whose path is listed in dpkg's record of the `ccdad`
+  package is owned by dpkg, as a Homebrew or Scoop one is by its manager:
+  `ccdad update` exits 4 with reason `package-manager` and says to install
+  the newer `.deb` with `sudo apt install`, `ccdad uninstall` keeps the binary
+  and says to run `sudo apt remove ccdad`, and `ccdad setup-path` registers
+  nothing for it. A ccdad copied into `/usr/bin` by hand is still the user's
+  to replace and delete. Pinned by `TestUninstallRefusesToDeleteADpkgBinary`
+  and `TestPackageManagerOwning`.
 
 ### Changed
 

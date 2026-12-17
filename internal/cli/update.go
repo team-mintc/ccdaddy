@@ -305,11 +305,10 @@ func runUpdate(cmd *cobra.Command, opts updateOptions) error {
 	}
 
 	// Step 4. packageManagerOwning is uninstall's, unchanged. It knows Homebrew
-	// and Scoop, matched segment-wise, and it does not know winget, nix, apt or
-	// MacPorts — teaching it those is uninstall's decision as much as this
-	// command's and belongs in its own change. It is asked about the RESOLVED
-	// path, because a /usr/local/bin symlink resolves into the Cellar and the
-	// Cellar is what names the manager.
+	// and Scoop, matched segment-wise, and dpkg, by the package's own file
+	// list; it does not know winget, nix or MacPorts. It is asked about the
+	// RESOLVED path, because a /usr/local/bin symlink resolves into the Cellar
+	// and the Cellar is what names the manager.
 	if owner := packageManagerOwning(target); owner != "" {
 		return rep.emit(cmd, opts.asJSON, updateReasonCode("package-manager"), "package-manager",
 			fmt.Sprintf("%s installed ccdad at %s and owns that file. Run %s instead: replacing it here "+
@@ -705,12 +704,7 @@ func runUpdate(cmd *cobra.Command, opts updateOptions) error {
 // upgradeHint is the package manager's own upgrade command. uninstallHint is
 // the same shape for the other verb; the two are separate because a user
 // reading "run brew uninstall" when they asked to upgrade would do it.
-func upgradeHint(owner string) string {
-	if owner == "Scoop" {
-		return "'scoop update ccdad'"
-	}
-	return "'brew upgrade ccdad'"
-}
+func upgradeHint(owner string) string { return packageManagerHints[owner].upgrade }
 
 // updateReasonCode is the exit code each reason carries, stated once.
 //

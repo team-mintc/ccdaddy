@@ -5,6 +5,7 @@
 package scripts
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -85,10 +86,6 @@ func buildRelease(t *testing.T) string {
 		// splits on "/" and answers "." for a backslash path.
 		t.Skip("the release builds on ubuntu-latest")
 	}
-	script, err := filepath.Abs("build-release.sh")
-	if err != nil {
-		t.Fatalf("resolving build-release.sh: %v", err)
-	}
 	dist := t.TempDir()
 	for name, body := range map[string]string{
 		"ccdad-freebsd-amd64":    "a target this repository does not ship",
@@ -98,12 +95,31 @@ func buildRelease(t *testing.T) string {
 		desktopTarballs[1]:       "pretend arm64 desktop tarball\n",
 		// Named like a tarball and not one: a leftover like any other.
 		desktopTarballs[0] + ".partial": "half a download\n",
+		// An earlier release's packages. They carry an earlier run's ccdad,
+		// so they are swept with the binaries rather than kept like a tarball.
+		"ccdad_0.0.1_amd64.deb":         "a stale package\n",
+		"ccdad-desktop_0.0.1_amd64.deb": "a stale package\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dist, name), []byte(body), 0o644); err != nil {
 			t.Fatalf("seeding %s: %v", name, err)
 		}
 	}
 
+	out, err := buildReleaseCmd(t, dist).CombinedOutput()
+	if err != nil {
+		t.Fatalf("build-release.sh: %v\n%s", err, out)
+	}
+	return dist
+}
+
+// buildReleaseCmd is scripts/build-release.sh writing into dist, stamped with
+// stampedVersion and stampedCommit, with env added to the environment.
+func buildReleaseCmd(t *testing.T, dist string, env ...string) *exec.Cmd {
+	t.Helper()
+	script, err := filepath.Abs("build-release.sh")
+	if err != nil {
+		t.Fatalf("resolving build-release.sh: %v", err)
+	}
 	cmd := exec.Command("bash", script, dist)
 	// Deliberately not the repository: the script is invoked from the workspace
 	// root by Actions and from anywhere by a human, so it has to locate its own
@@ -116,11 +132,8 @@ func buildRelease(t *testing.T) string {
 		// regardless.
 		"GITHUB_REF_NAME=",
 	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("build-release.sh: %v\n%s", err, out)
-	}
-	return dist
+	cmd.Env = append(cmd.Env, env...)
+	return cmd
 }
 
 func TestBuildReleaseShipsSixAssetsAndAMatchingSumsFile(t *testing.T) {
@@ -400,18 +413,11 @@ func TestBuildReleaseRefusesADistWithoutTheDesktopTarballsWhenTheyAreRequired(t 
 	if runtime.GOOS == "windows" {
 		t.Skip("the release builds on ubuntu-latest")
 	}
-	script, err := filepath.Abs("build-release.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
 	dist := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dist, desktopTarballs[0]), []byte("only one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("bash", script, dist)
-	cmd.Dir = t.TempDir()
-	cmd.Env = append(os.Environ(), "VERSION="+stampedVersion, "COMMIT="+stampedCommit, "GITHUB_REF_NAME=", "REQUIRE_DESKTOP=1")
-	out, err := cmd.CombinedOutput()
+	out, err := buildReleaseCmd(t, dist, "REQUIRE_DESKTOP=1", "DEB_MAINTAINER=Test <test@example.com>").CombinedOutput()
 	if err == nil {
 		t.Fatalf("build-release.sh exited 0 with %s missing:\n%s", desktopTarballs[1], out)
 	}
@@ -420,5 +426,117 @@ func TestBuildReleaseRefusesADistWithoutTheDesktopTarballsWhenTheyAreRequired(t 
 	}
 	if _, err := os.Stat(filepath.Join(dist, "ccdad-linux-amd64")); !os.IsNotExist(err) {
 		t.Errorf("build-release.sh built before refusing (stat err: %v)", err)
+	}
+}
+
+// The packages need a Maintainer field, and the release job is the one place
+// that supplies it. Missing, the run is refused before six builds rather than
+// after them, at the first package.
+func TestBuildReleaseRefusesToPackageWithoutAMaintainer(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the release builds on ubuntu-latest")
+	}
+	dist := t.TempDir()
+	for _, name := range desktopTarballs {
+		if err := os.WriteFile(filepath.Join(dist, name), []byte("tarball\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := buildReleaseCmd(t, dist, "REQUIRE_DESKTOP=1", "DEB_MAINTAINER=").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "set DEB_MAINTAINER") {
+		t.Fatalf("build-release.sh: %v\n%s\nwant a refusal naming DEB_MAINTAINER", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(dist, "ccdad-linux-amd64")); !os.IsNotExist(err) {
+		t.Errorf("build-release.sh built before refusing (stat err: %v)", err)
+	}
+}
+
+// releaseDebs are the Debian packages a release built at stampedVersion
+// ships, in the order the sums file lists them. The names keep the release's
+// "-": a GitHub release renames an asset whose name holds the "~" of the
+// packages' Debian Version field, and the sums file would then name a file
+// the release does not have.
+var releaseDebs = []string{
+	"ccdad_9.9.9-test_amd64.deb",
+	"ccdad_9.9.9-test_arm64.deb",
+	"ccdad-desktop_9.9.9-test_amd64.deb",
+	"ccdad-desktop_9.9.9-test_arm64.deb",
+}
+
+// The release builds the Debian packages itself, from the very binaries it
+// publishes: a deb that installed a different build of ccdad than the one
+// beside it in the release would be a binary no checksum and no attestation
+// describes. They are hashed into the one signed sums file, after the
+// tarballs and before the notices.
+func TestBuildReleasePackagesTheBinariesItPublishes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("cross-compiles six targets")
+	}
+	if runtime.GOOS != "linux" {
+		t.Skip("the packages are built on the ubuntu-latest release runner")
+	}
+	for _, tool := range []string{"dpkg-deb", "readelf"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("%s is not installed", tool)
+		}
+	}
+	// A real glibc-linked ELF as both windows, so build-deb reads a floor
+	// from each rather than falling back to this machine's glibc, which it
+	// refuses for the architecture this machine is not. Both are this
+	// machine's own ELF, so this does not show readelf reading an ELF of the
+	// other architecture; that is readelf's own property.
+	window, err := os.ReadFile("/bin/true")
+	if err != nil {
+		t.Skip("no /bin/true to stand in for the window")
+	}
+	dist := t.TempDir()
+	for _, name := range desktopTarballs {
+		if err := os.WriteFile(filepath.Join(dist, name), desktopTarballHolding(t, string(window)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := buildReleaseCmd(t, dist, "REQUIRE_DESKTOP=1", "DEB_MAINTAINER=Test Maintainer <test@example.com>").CombinedOutput()
+	if err != nil {
+		t.Fatalf("build-release.sh: %v\n%s", err, out)
+	}
+
+	raw, err := os.ReadFile(filepath.Join(dist, "sha256sums.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var listed []string
+	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
+		m := sumsLine.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("sha256sums.txt line %q is not the installers' shape", line)
+		}
+		listed = append(listed, m[2])
+	}
+	want := slices.Concat(releaseAssets, desktopTarballs, releaseDebs, releaseNotices)
+	if !slices.Equal(listed, want) {
+		t.Fatalf("sha256sums.txt lists\n%v\nwant\n%v", listed, want)
+	}
+
+	for _, arch := range []string{"amd64", "arm64"} {
+		published, err := os.ReadFile(filepath.Join(dist, "ccdad-linux-"+arch))
+		if err != nil {
+			t.Fatal(err)
+		}
+		deb := filepath.Join(dist, "ccdad_9.9.9-test_"+arch+".deb")
+		packaged, err := exec.Command("sh", "-c", `dpkg-deb --fsys-tarfile "$1" | tar -xOf - ./usr/bin/ccdad`, "sh", deb).Output()
+		if err != nil {
+			t.Fatalf("extracting /usr/bin/ccdad from %s: %v", deb, err)
+		}
+		if !bytes.Equal(packaged, published) {
+			t.Errorf("%s installs a ccdad that is not the published ccdad-linux-%s", deb, arch)
+		}
+		desk := filepath.Join(dist, "ccdad-desktop_9.9.9-test_"+arch+".deb")
+		depends, err := exec.Command("dpkg-deb", "-f", desk, "Depends").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(string(depends), "ccdad (= 9.9.9~test), libc6 (>= 2.") {
+			t.Errorf("%s depends on %q", desk, depends)
+		}
 	}
 }

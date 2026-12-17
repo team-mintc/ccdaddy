@@ -132,16 +132,22 @@ func TestBuildDebPackagesCcdadAndTheDesktop(t *testing.T) {
 		t.Skip("dpkg-deb is not installed")
 	}
 	t.Setenv("DEB_MAINTAINER", "Test Maintainer <test@example.com>")
+	// This machine's own architecture: the window below is no ELF, so its
+	// glibc floor is this machine's, which build-deb accepts only for a
+	// window that could have been built here.
+	arch := runtime.GOARCH
 	in, out := t.TempDir(), t.TempDir()
-	core := filepath.Join(in, "ccdad-linux-amd64")
+	core := filepath.Join(in, "ccdad-linux-"+arch)
 	if err := os.WriteFile(core, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	tarball := filepath.Join(in, "ccdad-desktop-linux-amd64.tar.gz")
+	tarball := filepath.Join(in, "ccdad-desktop-linux-"+arch+".tar.gz")
 	if err := os.WriteFile(tarball, desktopTarball(t, "window"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, stderr, code := runScript(t, "packaging/deb/build-deb.sh", "v1.2.3-rc.1", "amd64", core, tarball, out); code != 0 {
+	// A prerelease with a "-" inside it, which scripts/tag-gate.sh admits:
+	// every "-" becomes "~" in the Version field, and none in the file name.
+	if _, stderr, code := runScript(t, "packaging/deb/build-deb.sh", "v1.2.3-rc-1.2", arch, core, tarball, out); code != 0 {
 		t.Fatalf("exit %d: %s", code, stderr)
 	}
 
@@ -165,19 +171,19 @@ func TestBuildDebPackagesCcdadAndTheDesktop(t *testing.T) {
 		return paths
 	}
 
-	core1 := filepath.Join(out, "ccdad_1.2.3~rc.1_amd64.deb")
+	core1 := filepath.Join(out, "ccdad_1.2.3-rc-1.2_"+arch+".deb")
 	if got := field(core1, "Depends"); got != "" {
 		t.Errorf("ccdad depends on %q; a server must be able to install it alone", got)
 	}
-	if got := field(core1, "Version"); got != "1.2.3~rc.1" {
+	if got := field(core1, "Version"); got != "1.2.3~rc~1.2" {
 		t.Errorf("ccdad version %q, want the prerelease sorting before 1.2.3", got)
 	}
 	if paths := contents(core1); !slices.Contains(paths, "/usr/bin/ccdad") || slices.Contains(paths, "/usr/bin/ccdad-desktop") {
 		t.Errorf("ccdad holds %v", paths)
 	}
 
-	desk := filepath.Join(out, "ccdad-desktop_1.2.3~rc.1_amd64.deb")
-	if got := field(desk, "Depends"); !strings.HasPrefix(got, "ccdad (= 1.2.3~rc.1), libc6 (>= 2.") || !strings.Contains(got, "libwebkit2gtk-4.1-0") {
+	desk := filepath.Join(out, "ccdad-desktop_1.2.3-rc-1.2_"+arch+".deb")
+	if got := field(desk, "Depends"); !strings.HasPrefix(got, "ccdad (= 1.2.3~rc~1.2), libc6 (>= 2.") || !strings.Contains(got, "libwebkit2gtk-4.1-0") {
 		t.Errorf("ccdad-desktop depends on %q", got)
 	}
 	paths := contents(desk)
@@ -194,5 +200,33 @@ func TestBuildDebPackagesCcdadAndTheDesktop(t *testing.T) {
 	}
 	if slices.Contains(paths, "/usr/share/doc/ccdad-desktop/LICENSE") {
 		t.Error("the license is in ccdad-desktop twice, as copyright and as LICENSE")
+	}
+}
+
+// A window whose glibc floor cannot be read is given this machine's -- which
+// is right only for a window built here. build-release.sh packages the arm64
+// window on an amd64 runner, and a floor guessed there would be the runner's
+// glibc rather than the one the window was linked against.
+func TestBuildDebRefusesToGuessAnotherArchitecturesGlibcFloor(t *testing.T) {
+	if _, err := exec.LookPath("dpkg-deb"); err != nil {
+		t.Skip("dpkg-deb is not installed")
+	}
+	t.Setenv("DEB_MAINTAINER", "Test Maintainer <test@example.com>")
+	other := map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH]
+	if other == "" {
+		t.Skipf("no release architecture is the other of %s", runtime.GOARCH)
+	}
+	in := t.TempDir()
+	core := filepath.Join(in, "ccdad-linux-"+other)
+	if err := os.WriteFile(core, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tarball := filepath.Join(in, "ccdad-desktop-linux-"+other+".tar.gz")
+	if err := os.WriteFile(tarball, desktopTarball(t, "not an ELF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, stderr, code := runScript(t, "packaging/deb/build-deb.sh", "1.2.3", other, core, tarball, t.TempDir())
+	if code != 1 || !strings.Contains(stderr, "cannot read the glibc floor") {
+		t.Errorf("exit %d, stderr %q; want 1 and a refusal to guess", code, stderr)
 	}
 }

@@ -1,6 +1,7 @@
-# Publish a release: six bare binaries, the two Linux desktop tarballs, a sums
-# file, a minisign signature over that sums file, and a build-provenance
-# attestation over all of them.
+# Publish a release: six bare binaries, the two Linux desktop tarballs, the
+# Debian packages (ccdad and ccdad-desktop, amd64 and arm64), a sums file, a
+# minisign signature over that sums file, and a build-provenance attestation
+# over all of them.
 #
 # The macOS app is the one desktop asset not built here. Ccdad-<version>.dmg
 # is signed with a Developer ID and notarized on the maintainer's Mac, after
@@ -188,6 +189,13 @@ jobs:
       # apply to. Deliberately the same script a developer runs, so the asset
       # names cannot drift between the two.
       #
+      # REQUIRE_DESKTOP also has it build the four Debian packages, here and
+      # not on the desktop runners, from the two Linux binaries it has just
+      # built -- so the ccdad a deb installs is byte for byte the ccdad this
+      # release publishes -- and hash them into the same sums file.
+      # DEB_MAINTAINER is their Maintainer field, which packaging/deb/build-deb.sh
+      # requires and does not default.
+      #
       # A `Vet every release target` step used to stand here, because nothing
       # else compiled a _windows.go file or its tests. The ci.yml `cgo` job now
       # does exactly that on every commit, and the gate above will not let this
@@ -198,6 +206,7 @@ jobs:
           VERSION: ${{ needs.gate.outputs.version }}
           COMMIT: ${{ github.sha }}
           REQUIRE_DESKTOP: 1
+          DEB_MAINTAINER: ccdaddy maintainers <noreply@github.com>
         run: scripts/build-release.sh
 
       # Between the build and the attestation, and both halves of that matter.

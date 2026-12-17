@@ -106,6 +106,10 @@ func TestReleaseWorkflowPublishesTheDesktopTarballsUnderTheSignature(t *testing.
 		"path: dist",
 		"name: Build the release assets",
 		"REQUIRE_DESKTOP: 1",
+		// build-release.sh builds the Debian packages under REQUIRE_DESKTOP,
+		// and build-deb.sh refuses to without a Maintainer field.
+		"DEB_MAINTAINER: ",
+		"run: scripts/build-release.sh",
 		"name: Sign the checksums",
 		"name: Attest the build provenance",
 		`gh release upload "$TAG" dist/* --clobber`)
@@ -150,6 +154,14 @@ func TestCIWorkflowBuildsEveryDesktopShell(t *testing.T) {
 	if !strings.Contains(linux, "CGO_ENABLED=1 go -C desktop/linux test -race -count=1 ./...") {
 		t.Error("the desktop module's tests run nowhere: the root module's ./... stops at its go.mod")
 	}
+	// The packages from the tarball the smoke just opened, read back by dpkg:
+	// otherwise the first build of a .deb is a tag's.
+	inOrder(t, "ci.yml desktop-linux job", linux,
+		"scripts/smoke-desktop-linux.sh",
+		"DEB_MAINTAINER: ",
+		`packaging/deb/build-deb.sh 0.0.0-ci "$ARCH"`,
+		"dpkg-deb --info",
+		"dpkg-deb --contents")
 
 	mac := job(t, yml, "macos-app")
 	if !strings.Contains(mac, "runs-on: macos-latest") {

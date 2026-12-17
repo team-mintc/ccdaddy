@@ -466,6 +466,20 @@ func TestUpdatePreflightRefusalsTouchNoNetwork(t *testing.T) {
 		reason: "package-manager",
 		human:  "Run 'scoop update ccdad' instead",
 	}, {
+		// The .deb's ccdad. dpkg records the file's checksum, so replacing it
+		// here leaves `dpkg --verify` reporting a modified package, and apt
+		// has no repository to upgrade from: the newer .deb is the way.
+		name: "a dpkg-owned binary",
+		arrange: func(t *testing.T, target string) {
+			stubDpkgList(t, "/usr", "/usr/bin", target)
+		},
+		want:   ExitBlocked,
+		reason: "package-manager",
+		// ccdad-desktop is named too: it depends on ccdad of its own version,
+		// and installing ccdad alone has apt offer to remove it.
+		human: "Run 'sudo apt install ./ccdad_<version>_<arch>.deb' with the newer .deb from the releases page " +
+			"(and ./ccdad-desktop_<version>_<arch>.deb in the same command",
+	}, {
 		name: "the binary cannot be located",
 		arrange: func(t *testing.T, _ string) {
 			saved := executablePath
