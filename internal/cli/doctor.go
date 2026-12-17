@@ -277,6 +277,7 @@ func runChecks() []check {
 		checkLocalAPI(desktopOn, desktopReason),
 		checkSessions(root, storeUsable),
 		accountsCheck,
+		checkSessionHolds(root, storeUsable, accountsUsable),
 		checkProfiles(root, storeUsable, accountsUsable),
 		checkPrimary(root, storeUsable, accountsUsable),
 		checkCredentialFiles(root, storeUsable, accountsUsable),
@@ -658,6 +659,80 @@ func checkSessions(root string, usable bool) check {
 		"%d session credential director%s under %s (%s). A running 'ccdad run' owns one each; "+
 			"any others hold a refresh token nothing is using, and are safe to delete once no session is open",
 		len(live), plural(len(live), "y", "ies"), container, strings.Join(live, ", "))}
+}
+
+// checkSessionHolds reports the session holds that keep an account's stored
+// login from refresh, switching and new sessions: a `ccdad run` session or a
+// probe running now, or one whose ccdad ended without carrying the session's
+// grant back into the store -- a carry-back that failed, a ccdad killed while
+// its claude went on running. The second kind lasts until the store holds a
+// newer login (store.HoldSessionGrant), and nothing but this row says so.
+//
+// It cannot tell the two apart without taking the hold's lock, and a lock
+// taken here would read, to a ccdad deciding under the grant lock, as a
+// session running. So, like the sessions row, it says both readings and stays
+// a warning. A record that cannot be read holds every stored login, a new one
+// included, and is named with its file, which is the only way out of it.
+func checkSessionHolds(root string, usable, accountsUsable bool) check {
+	const name = "session-holds"
+	if !usable {
+		return check{name, levelSkipped, "there is no store to check"}
+	}
+	if !accountsUsable {
+		return check{name, levelSkipped, noAccountList}
+	}
+	accounts, err := store.AccountsAt(root)
+	if err != nil {
+		return check{name, levelFail, fmt.Sprintf("the account list cannot be read: %v", err)}
+	}
+	var held, unreadable []string
+	for _, a := range accounts {
+		if a.Provider != provider.Claude {
+			continue
+		}
+		// A stored login that cannot be read is held by every record, as
+		// the hold itself holds it.
+		stored, _ := store.CredentialsAt(root, a.UUID)
+		recs, err := store.SessionHoldRecords(a.UUID, stored)
+		if err != nil {
+			return check{name, levelFail, fmt.Sprintf("%s's session holds cannot be read: %v", a.Label(), err)}
+		}
+		for _, r := range recs {
+			if r.Unreadable {
+				unreadable = append(unreadable, fmt.Sprintf("%s (%s): %s", a.Label(), a.UUID, r.Path))
+				continue
+			}
+			where := r.Home
+			switch {
+			case where == "" && r.Shared != "":
+				where = "its --full-profile profile"
+			case where == "":
+				where = "a session directory of its own"
+			}
+			held = append(held, fmt.Sprintf("%s (%s), in %s (%s)", a.Label(), a.UUID, where, r.Path))
+		}
+	}
+	if len(unreadable) > 0 {
+		return check{name, levelFail, fmt.Sprintf(
+			"session hold records that cannot be read hold every stored login of their account, a new "+
+				"one included: %s. Removing one lets the stored login be spent again, so first make the "+
+				"stored login one no session can have rotated past: once no `ccdad run` session or probe "+
+				"of the account is running, log it in again with `ccdad add claude`, and only then "+
+				"remove the file", strings.Join(unreadable, "; "))}
+	}
+	if len(held) == 0 {
+		return check{name, levelOK, "no session holds an account's login"}
+	}
+	return check{name, levelWarn, fmt.Sprintf(
+		"%d session%s hold%s an account's login: %s. A running `ccdad run` session or probe holds its "+
+			"own; any other ended without carrying its login back into the store, and its account's "+
+			"stored login may be a generation that session rotated past, so ccdad neither refreshes "+
+			"it, switches to it nor seeds another session with it until the store holds a newer "+
+			"login. Once its claude has finished, the account's next `ccdad run` or probe carries "+
+			"it back on macOS and Linux; on Windows, or when that cannot, log the account in again "+
+			"with `ccdad add claude`. A hold that lasts with no session running may be a process "+
+			"the session's claude started, still holding the lock beside the record",
+		len(held), plural(len(held), "", "s"), plural(len(held), "s", ""), strings.Join(held, "; "))}
 }
 
 // looseSessions names every session directory or credential file that anyone

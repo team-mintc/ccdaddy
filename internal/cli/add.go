@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -484,7 +485,22 @@ func runAdd(cmd *cobra.Command, opts addOptions) error {
 		if _, err := nameBeforeOverwrite(cmd, s); err != nil {
 			return err
 		}
-		if err := cclink.Activate(creds); err != nil {
+		// A switch, so held to the switch's rule (switcher.Execute): a login
+		// a `ccdad run` session or a probe was seeded with since it was
+		// stored is not written into a second home. Decided under the
+		// account's grant lock, which a session takes to be seeded.
+		if err := store.WithGrantLock(cmd.Context(), saved.UUID, func(ctx context.Context) error {
+			held, err := store.SessionHoldsGrant(ctx, saved.UUID, "", creds)
+			if err != nil {
+				return err
+			}
+			if held {
+				return WithCode(fmt.Errorf("%s is stored, and not made the live login: a ccdad session "+
+					"holds its grant, and a second copy would spend the same refresh token. Switch to "+
+					"it with `ccdad switch` once that session ends", saved.Label()), ExitBlocked)
+			}
+			return cclink.Activate(creds)
+		}); err != nil {
 			return err
 		}
 		if err := s.SetActive(saved.UUID); err != nil {

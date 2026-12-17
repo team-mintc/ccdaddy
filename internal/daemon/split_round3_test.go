@@ -130,7 +130,7 @@ func TestANamedLoginThatCouldNotBeAdoptedSkipsTheTickAndHoldsTheRefresh(t *testi
 	if got := activeOnDisk(t); got != "u-2" {
 		t.Fatalf("active = %q: the tick that named a login acted on a plan made before it", got)
 	}
-	if _, err := e.freshen(context.Background())("u-1"); !errors.Is(err, store.ErrStoredLoginSpent) {
+	if _, err := e.freshen()(context.Background(), "u-1"); !errors.Is(err, store.ErrStoredLoginSpent) {
 		t.Fatalf("freshen(u-1) = %v, want store.ErrStoredLoginSpent: its stored refresh token is spent", err)
 	}
 	if refreshed {

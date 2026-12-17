@@ -2,6 +2,7 @@ package switcher
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestExecuteRefusesToInstallACredentialClaudeCodeWouldRefresh(t *testing.T) 
 	liveAs(t, "u-1")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true, Now: at(fixedNow),
 	})
 	if err != nil {
@@ -50,7 +51,7 @@ func TestExecuteInstallsACredentialClaudeCodeWouldUse(t *testing.T) {
 	target := seedExpiring(t, "u-2", "two@example.com", cclink.SelfRefreshThreshold+time.Minute)
 	liveAs(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true, Now: at(fixedNow),
 	})
 	if err != nil {
@@ -73,12 +74,12 @@ func TestExecuteInstallsWhatFreshenReturned(t *testing.T) {
 	liveAs(t, "u-1")
 
 	var asked []string
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true, Now: at(fixedNow),
 		// As tokens.Freshen does: the rotated pair is STORED, then returned.
 		// A fake that only returned it would hide the in-lock re-read comparing
 		// the store against the wrong copy.
-		Freshen: func(uuid string) (cclink.Blob, error) {
+		Freshen: func(_ context.Context, uuid string) (cclink.Blob, error) {
 			asked = append(asked, uuid)
 			fresh := expiringBlob("RT-u-2-rotated", 8*time.Hour)
 			if err := openStore(t).Add(target, fresh); err != nil {
@@ -106,12 +107,12 @@ func TestExecuteInstallsWhatFreshenReturned(t *testing.T) {
 func TestExecuteRefusesWhenFreshenCouldNotHelp(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		freshen func(string) (cclink.Blob, error)
+		freshen func(context.Context, string) (cclink.Blob, error)
 	}{
-		{"the refresh failed", func(string) (cclink.Blob, error) {
+		{"the refresh failed", func(context.Context, string) (cclink.Blob, error) {
 			return nil, errors.New("the token endpoint could not be reached")
 		}},
-		{"the refresh returned a credential that is still stale", func(string) (cclink.Blob, error) {
+		{"the refresh returned a credential that is still stale", func(context.Context, string) (cclink.Blob, error) {
 			return expiringBlob("RT-u-2", time.Minute), nil
 		}},
 	} {
@@ -122,7 +123,7 @@ func TestExecuteRefusesWhenFreshenCouldNotHelp(t *testing.T) {
 			liveAs(t, "u-1")
 			before := readLive(t)
 
-			res, err := Execute(openStore(t), Request{
+			res, err := Execute(context.Background(), openStore(t), Request{
 				Target: target, LiveUUID: "u-1", Unattended: true,
 				Now: at(fixedNow), Freshen: tc.freshen,
 			})
@@ -149,9 +150,9 @@ func TestExecuteDoesNotFreshenTheAccountItBelievesIsLive(t *testing.T) {
 	liveAs(t, "u-1")
 
 	called := false
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true, Now: at(fixedNow),
-		Freshen: func(string) (cclink.Blob, error) {
+		Freshen: func(context.Context, string) (cclink.Blob, error) {
 			called = true
 			return expiringBlob("RT-u-1", 8*time.Hour), nil
 		},

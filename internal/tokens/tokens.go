@@ -285,11 +285,14 @@ func (s *Source) AccessToken(ctx context.Context, uuid string) (string, error) {
 	// A session ccdad seeded with the grant -- `ccdad run` in either mode, or
 	// a probe -- is a Claude Code holding it in a credential home of its own,
 	// and it refreshes the grant itself; the store gets the new pair back when
-	// the session ends (store.HoldSessionGrant).
-	if held, err := store.SessionHoldsGrant(ctx, uuid, ""); err != nil {
+	// the session ends. One that ended without that carry-back holds the stored
+	// login still: it may be a generation the session rotated past
+	// (store.HoldSessionGrant).
+	if held, err := store.SessionHoldsGrant(ctx, uuid, "", stored); err != nil {
 		return "", fmt.Errorf("%w: %q: whether a ccdad session holds its grant: %v", ErrLivenessUnknown, uuid, err)
 	} else if held {
-		return "", fmt.Errorf("%w: %q is held by a running ccdad session, which refreshes it itself", ErrLiveTokenStale, uuid)
+		return "", fmt.Errorf("%w: %q is held by a ccdad session, which refreshes it itself -- or ended "+
+			"without carrying its login back (`ccdad doctor` names it)", ErrLiveTokenStale, uuid)
 	}
 	return s.refresh(ctx, uuid, rec)
 }

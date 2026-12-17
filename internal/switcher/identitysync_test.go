@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"testing"
@@ -20,7 +21,7 @@ func TestExecuteUpdatesOAuthAccountOnASwitch(t *testing.T) {
 		`"billingType":"stripe_subscription","accountCreatedAt":"2025-01-01T00:00:00Z",`+
 		`"subscriptionCreatedAt":"2025-01-01T00:00:00Z","ccOnboardingFlags":{}}}`)
 
-	res, err := Execute(openStore(t), Request{Target: two, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: two, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestExecuteRestoresABackedUpOAuthAccountOnSwitchBack(t *testing.T) {
 		`"displayName":"One","billingType":"stripe_subscription"}}`)
 
 	s := openStore(t)
-	if _, err := Execute(s, Request{Target: two, LiveUUID: "u-1"}); err != nil {
+	if _, err := Execute(context.Background(), s, Request{Target: two, LiveUUID: "u-1"}); err != nil {
 		t.Fatal(err)
 	}
 	// Simulate Claude Code having since written its OWN oauthAccount for
@@ -88,7 +89,7 @@ func TestExecuteRestoresABackedUpOAuthAccountOnSwitchBack(t *testing.T) {
 	if !ok {
 		t.Fatal("account one vanished from the store")
 	}
-	res, err := Execute(s, Request{Target: oneAgain, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), s, Request{Target: oneAgain, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +128,7 @@ func TestExecuteDoesNotBackUpAStaleOAuthAccountUnderTheWrongAccount(t *testing.T
 	// back when nothing corrected it yet.
 	writeGlobalConfig(t, `{"oauthAccount":{"accountUuid":"u-1","emailAddress":"one@example.com"}}`)
 
-	res, err := Execute(openStore(t), Request{Target: three, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: three, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestExecuteSelfHealsOAuthAccountWhenAlreadyOn(t *testing.T) {
 	liveAs(t, "u-2")
 	writeGlobalConfig(t, `{"oauthAccount":{"accountUuid":"u-1","emailAddress":"one@example.com"}}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestExecuteLeavesOAuthAccountAloneWhenAlreadyCorrect(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +230,7 @@ func TestExecuteCarriesSeatTierIntoOAuthAccount(t *testing.T) {
 	liveAs(t, "u-1")
 	writeGlobalConfig(t, `{"oauthAccount":{"accountUuid":"u-1","emailAddress":"one@example.com"}}`)
 
-	res, err := Execute(openStore(t), Request{Target: two, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: two, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestExecuteOmitsSeatTierForASeatThatHasNone(t *testing.T) {
 	liveAs(t, "u-1")
 	writeGlobalConfig(t, `{"oauthAccount":{"accountUuid":"u-1","emailAddress":"one@example.com"}}`)
 
-	if _, err := Execute(openStore(t), Request{Target: two, LiveUUID: "u-1"}); err != nil {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: two, LiveUUID: "u-1"}); err != nil {
 		t.Fatal(err)
 	}
 

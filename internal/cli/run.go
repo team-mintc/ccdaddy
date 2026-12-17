@@ -62,6 +62,10 @@ type launchSpec struct {
 	// A caller that hands claude ccdad's OWN arguments rather than a user's has
 	// nobody at the keyboard and must set one.
 	Timeout time.Duration
+	// ExtraFiles are passed to the child after its three standard ones: the
+	// session hold's lock, which the child inherits so the hold outlives a
+	// ccdad that dies first (store.SessionHold.ChildLock).
+	ExtraFiles []*os.File
 	// Silent sends the child's three descriptors to the null device instead of
 	// ccdad's. `run` must never set it — it exists to hand the terminal over,
 	// and a pipe there strips the TTY and puts Claude Code into
@@ -634,11 +638,19 @@ func newSession(uuid string) (runSession, error) {
 	if err != nil {
 		return runSession{}, err
 	}
+	return ownSessionAt(home), nil
+}
+
+// ownSessionAt is the session a credential home of a session's own at home
+// gives the child. A probe's sets CLAUDE_CONFIG_DIR to the same directory,
+// which names the same keychain item (newProbeSession), so this reads back
+// either.
+func ownSessionAt(home string) runSession {
 	return runSession{
 		home:      home,
 		env:       setEnv(childEnv(), "CLAUDE_SECURESTORAGE_CONFIG_DIR", home),
 		ephemeral: true,
-	}, nil
+	}
 }
 
 // newProbeSession is newSession plus a global config of the probe's own, and it
@@ -836,7 +848,12 @@ var fileExists = func(path string) bool {
 // Only claudeAiOauth is carried back, the way tokens.save does it. The rest of
 // what a session accumulates — mcpOAuth above all — belongs to the session's
 // own scope and is not the account's.
-func adoptBack(uuid string, session runSession) error {
+//
+// carrying, when set, is told the credential about to be stored before the
+// store is written, under the store lock: the session holds that take note of
+// it (store.SessionHold.Carrying) go on holding it from the moment it is
+// stored. The caller holds the account's grant lock.
+func adoptBack(uuid string, session runSession, carrying func(cclink.Blob) error) error {
 	fresh, ok, err := sessionLogin(session)
 	if err != nil {
 		return err
@@ -927,6 +944,11 @@ func adoptBack(uuid string, session runSession) error {
 		acct, ok := st.Get(uuid)
 		if !ok {
 			return fmt.Errorf("%w: %q", store.ErrNotFound, uuid)
+		}
+		if carrying != nil {
+			if err := carrying(next); err != nil {
+				return err
+			}
 		}
 		return st.Add(acct, next)
 	})
@@ -1049,12 +1071,25 @@ func sessionLogin(session runSession) (json.RawMessage, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
+	file, ferr := sessionFileCredentials(session)
 	if fresh, has := item["claudeAiOauth"]; ok && has {
+		// The file too, when it reads: Claude Code writes its login there
+		// when its keychain write fails, so the item can hold a generation
+		// the file has moved past, and carrying the item's back would store
+		// a spent refresh token and drop the only copy of the newer one.
+		// Only an expiry on both decides it; without one the item, which
+		// Claude Code reads first, is what it would present.
+		if later, fileHas := file["claudeAiOauth"]; ferr == nil && fileHas {
+			fileAt, fileOK := cclink.LoginExpiry(cclink.Blob{"claudeAiOauth": later})
+			itemAt, itemOK := cclink.LoginExpiry(cclink.Blob{"claudeAiOauth": fresh})
+			if fileOK && itemOK && fileAt.After(itemAt) {
+				return later, true, nil
+			}
+		}
 		return fresh, true, nil
 	}
-	file, err := sessionFileCredentials(session)
-	if err != nil {
-		return nil, false, err
+	if ferr != nil {
+		return nil, false, ferr
 	}
 	fresh, has := file["claudeAiOauth"]
 	return fresh, has, nil
@@ -1175,6 +1210,7 @@ func runChild(spec launchSpec) (ExitCode, error) {
 	}
 	cmd := exec.CommandContext(ctx, spec.Path, spec.Args...)
 	cmd.Env = spec.Env
+	cmd.ExtraFiles = spec.ExtraFiles
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if spec.Silent {
 		devnull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
@@ -1185,7 +1221,18 @@ func runChild(spec launchSpec) (ExitCode, error) {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = devnull, devnull, devnull
 	}
 
-	if err := cmd.Run(); err != nil {
+	// Held from before the start, so a signal the child provokes at once is
+	// not taken by the default action: ccdad must outlive its child, or the
+	// carry-back and the session hold's settling in its callers' defers never
+	// run (relaySignals).
+	relay := relaySignals()
+	defer relay.stop()
+	err := cmd.Start()
+	if err == nil {
+		relay.to(cmd.Process)
+		err = cmd.Wait()
+	}
+	if err != nil {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return ExitFailure, fmt.Errorf("starting %s: %w", filepath.Base(spec.Path), err)
@@ -1198,6 +1245,15 @@ func runChild(spec launchSpec) (ExitCode, error) {
 		return ExitFailure, fmt.Errorf("%s did not finish within %s", filepath.Base(spec.Path), spec.Timeout)
 	}
 	return exitStatus(cmd.ProcessState), nil
+}
+
+// extraFiles is the descriptors a child inherits beyond its standard three:
+// f, when there is one.
+func extraFiles(f *os.File) []*os.File {
+	if f == nil {
+		return nil
+	}
+	return []*os.File{f}
 }
 
 // exitStatus is the child's status in ccdad's terms.
@@ -1528,9 +1584,8 @@ func newRunCmd() *cobra.Command {
 			// The session refreshes the login it is seeded with, so the login
 			// is decided by the rules that decide ccdad's own refresh, and the
 			// grant is held from every other ccdad process until the session's
-			// rotation is carried back (sessionSeed). Deferred HERE, before the
-			// session's own defer, so it runs after that one: adoptBack first,
-			// and only then may anything else spend the stored copy.
+			// rotation is carried back (sessionSeed) -- and past this process,
+			// when it is not.
 			seed := seedRequest{account: target, log: cmd.ErrOrStderr()}
 			newHome := newSession
 			if fullProfile {
@@ -1545,7 +1600,14 @@ func newRunCmd() *cobra.Command {
 			if refusal != "" {
 				return WithCode(fmt.Errorf("not running %s: %s", target.Label(), refusal), ExitBlocked)
 			}
-			defer granted.release()
+			// Until the session's own defer takes it over, nothing has been
+			// handed to a Claude Code, and the hold is settled as it stands.
+			handedOver := false
+			defer func() {
+				if !handedOver {
+					granted.settle(cmd.Context(), cmd.ErrOrStderr())
+				}
+			}()
 			blob := granted.blob
 			// The refusals above read the shape before anything was decided;
 			// the credential seeded is asked again, in case it changed since.
@@ -1559,12 +1621,16 @@ func newRunCmd() *cobra.Command {
 			// Deferred rather than written after the wait: a seeding failure,
 			// a missing binary or a panic all leave a directory holding a live
 			// refresh token, and only the defer covers all three.
+			handedOver = true
 			defer func() {
 				// The session is NOT removed when the adopt-back fails. The
 				// file in it may be the only copy of a token the server has
 				// already rotated to, so deleting it would turn a reportable
-				// problem into an unrecoverable one.
-				if err := adoptBack(target.UUID, session); err != nil {
+				// problem into an unrecoverable one. Nor is its hold given
+				// back: the stored login it may have rotated past stays held
+				// until the store holds another.
+				err := granted.carryBack(cmd.Context(), target.UUID, session, cmd.ErrOrStderr())
+				if err != nil {
 					fmt.Fprintf(cmd.ErrOrStderr(),
 						"note: this session's credentials could not be carried back into the store (%v).\n"+
 							"They are kept at %s; 'ccdad doctor' reports it.\n", err, session.home)
@@ -1587,6 +1653,11 @@ func newRunCmd() *cobra.Command {
 					return err
 				}
 			}
+			// Once the home holds its login: a --full-profile session
+			// joins a running one only after this (sessionSeed).
+			if err := granted.hold.SetHome(cmd.Context(), session.home); err != nil {
+				return err
+			}
 
 			for _, kv := range shimEnv {
 				// A `#!/usr/bin/env FOO=bar node` shebang: the shim exports
@@ -1596,11 +1667,19 @@ func newRunCmd() *cobra.Command {
 				name, value, _ := strings.Cut(kv, "=")
 				env = setEnv(env, name, value)
 			}
+			child, err := granted.hold.ChildLock()
+			if err != nil {
+				return err
+			}
 			code, err := startChild(launchSpec{
-				Path: path,
-				Args: tail,
-				Env:  env,
+				Path:       path,
+				Args:       tail,
+				Env:        env,
+				ExtraFiles: extraFiles(child),
 			})
+			if child != nil {
+				_ = child.Close()
+			}
 			if err != nil {
 				return err
 			}

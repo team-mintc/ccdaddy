@@ -2,6 +2,7 @@ package switcher
 
 import (
 	"bytes"
+	"context"
 	"testing"
 )
 
@@ -22,7 +23,7 @@ func TestAnUnattendedExecuteStandsDownOnALoginItCannotName(t *testing.T) {
 		`"scopes":["user:inference","user:profile"]}}`)
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestAnUnattendedExecuteProceedsOnALoginEstablishedAsForeign(t *testing.T) {
 	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-someone-else","refreshToken":"RT-unmanaged",`+
 		`"scopes":["user:inference","user:profile"]}}`)
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
 	})
 	if err != nil {
@@ -68,7 +69,7 @@ func TestAnUnattendedExecuteProceedsWhenNobodyIsLoggedIn(t *testing.T) {
 	target := seed(t, "u-2", "two@example.com")
 	writeLive(t, `{}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestAnAttendedExecuteProceedsThroughALoginItCannotName(t *testing.T) {
 	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-rotated","refreshToken":"RT-u-1-rotated",`+
 		`"scopes":["user:inference","user:profile"]}}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: ""})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestAClearedLoginDoesNotSurviveTheFileBecomingManaged(t *testing.T) {
 	liveAs(t, "u-1")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
 	})
 	if err != nil {
@@ -136,7 +137,7 @@ func TestAnUnattendedExecuteStandsDownOnAnUnnamedLoginBehindTheItem(t *testing.T
 		`"scopes":["user:inference","user:profile"]}}`)
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestAnUnattendedExecuteWritesOverAClearedLoginBehindTheItem(t *testing.T) {
 	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-someone-else","refreshToken":"RT-unmanaged",`+
 		`"scopes":["user:inference","user:profile"]}}`)
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true, Cleared: []string{"refresh:RT-unmanaged"},
 	})
 	if err != nil {

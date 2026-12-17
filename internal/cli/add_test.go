@@ -1876,3 +1876,30 @@ func TestAddSaysTheLiveLoginCouldNotBeRead(t *testing.T) {
 		t.Fatalf("the warning is not newline-terminated, so it runs into the next line: %q", note)
 	}
 }
+
+// --activate is a switch, and held to the switch's rule: while a `ccdad run`
+// session or a probe holds the account's grant, the login is stored and not
+// written into Claude Code's own stores as a second copy.
+func TestAddWithActivateDoesNotInstallAGrantASessionHolds(t *testing.T) {
+	isolate(t)
+	stubEnvironment(t, true, false)
+	stubLogin(t, loginToken("acct-1", "a@example.com", "RT-1"))
+	stubProfile(t, func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, profileJSON("acct-1", "a@example.com"))
+	})
+	var h *store.SessionHold
+	if err := store.WithGrantLock(context.Background(), "acct-1", func(ctx context.Context) error {
+		var err error
+		h, err = store.HoldSessionGrant(ctx, "acct-1", "", credsFor("RT-1"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = h.Settle(context.Background()) }()
+
+	err, _, _ := runCmd(t, newAddClaudeCmd(), "--activate")
+	if code := CodeFor(err); code != ExitBlocked {
+		t.Fatalf("Execute() = %v (exit %d), want %d", err, code, ExitBlocked)
+	}
+	assertNoLiveCredentials(t)
+}

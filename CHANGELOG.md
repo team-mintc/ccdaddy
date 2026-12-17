@@ -169,6 +169,42 @@ must reference accounts by `uuid` or `alias`.
 - **`ccdad run` and `ccdad probe` refuse a login when Claude Code's stores
   cannot be read**, for instance on a locked keychain over SSH: whether
   Claude Code is using that login cannot then be ruled out.
+- **No switch installs a grant a `ccdad run` session or a probe holds.**
+  `ccdad switch`, `ccdad auto` and the daemon's switch refreshed a target only
+  inside Claude Code's refresh window, so a held target with more than five
+  minutes left was written into the live home, and two homes then spent one
+  refresh token. The switch is now decided under the target's grant lock and
+  refused while a session holds the grant (`switch`, `auto` and
+  `add claude --activate` exit 4), and the plan no longer picks such an
+  account
+  (`TestExecuteDoesNotInstallAGrantASessionHolds`,
+  `TestEvaluateDoesNotTargetAnAccountASessionHolds`).
+- **A session's grant stays protected when its login cannot be carried
+  back or its ccdad dies.** The hold was a lock that ended with the ccdad
+  process, so after a failed carry-back, or a ccdad killed while its claude
+  ran on, the poller could spend the stored login the session had rotated
+  past and revoke the session's grant. Every session now keeps a record of
+  the stored logins its grant may still be, given back only once the grant
+  is carried back, and those logins stay held from refresh, switching and
+  new sessions until the store holds another
+  (`TestASessionThatCouldNotBeCarriedBackKeepsItsHold`,
+  `TestAHoldWhoseCcdadDiedKeepsTheStoredLogin`). A carry-back from a shared
+  `--full-profile` home is noted for every session of that home before the
+  store is written (`TestACarryBackIsHeldForEverySessionOfItsHome`). On
+  macOS and Linux the session's claude inherits the hold's lock, so a
+  profile whose ccdad died while its claude runs is joined rather than
+  carried back under it
+  (`TestAHoldReadsAsRunningWhileTheChildHoldsItsLock`), and the account's
+  next session carries back what a killed ccdad left
+  (`TestTheNextSessionCarriesBackOneAKilledCcdadLeft`). `ccdad doctor`
+  gains a `session-holds` row naming each hold.
+- **`ccdad run` and `ccdad probe` outlive their claude on SIGTERM and
+  SIGHUP.** A closed terminal tab or a service manager's stop ended ccdad
+  without carrying the session's rotation back into the store; the signal
+  is now sent on to the child and ccdad waits for it
+  (`TestRunChildSendsATerminationOnAndOutlivesTheChild`). A session's
+  carry-back also takes the newer of its keychain item and credentials
+  file, where Claude Code wrote the file because its keychain write failed.
 
 - **A login a switch kept no longer strands its account when its access
   token runs out before anything names it.** `ccdad switch` keeps a login it

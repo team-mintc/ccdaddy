@@ -217,6 +217,8 @@ type Engine struct {
 	// going stale is a different fact about a different account, and a bool
 	// would report only whichever reached the top of the ranking first.
 	saidStale string
+	// saidHeld is saidStale for the SessionHeld refusal.
+	saidHeld string
 	// saidUnattributed latches the stand-down on a login that could not be
 	// resolved. Reached at 1 Hz for as long as the endpoint is unreachable,
 	// which on a laptop that lost its connection is every tick until it comes
@@ -349,15 +351,16 @@ func (e *Engine) AttachLog(f func(format string, a ...any)) {
 
 // freshen adapts the engine's refresher to the hook switcher.Execute takes.
 //
-// The context is the TICK's, and bounded by the same pollTimeout one poll gets:
-// a refresh that hangs must not hold the swap open past the tick that asked for
-// it. Nil Freshen stays nil rather than becoming a func that returns an error,
-// so Execute's own "cannot refresh" branch is the one that reports it.
-func (e *Engine) freshen(ctx context.Context) func(string) (cclink.Blob, error) {
+// The context is the one Execute hands it -- the TICK's, carrying the target's
+// grant lock -- bounded by the same pollTimeout one poll gets: a refresh that
+// hangs must not hold the swap open past the tick that asked for it. Nil
+// Freshen stays nil rather than becoming a func that returns an error, so
+// Execute's own "cannot refresh" branch is the one that reports it.
+func (e *Engine) freshen() func(context.Context, string) (cclink.Blob, error) {
 	if e.Freshen == nil {
 		return nil
 	}
-	return func(uuid string) (cclink.Blob, error) {
+	return func(ctx context.Context, uuid string) (cclink.Blob, error) {
 		if err := e.holdSpentToken(uuid); err != nil {
 			return nil, err
 		}
@@ -933,13 +936,13 @@ func (e *Engine) execute(ctx context.Context, s *store.Store, req switcher.Reque
 	// is dated from it, and a staleness answer taken from a different clock is
 	// a different tick's answer.
 	req.Now = e.now
-	req.Freshen = e.freshen(ctx)
+	req.Freshen = e.freshen()
 	// What the oracle has named, so the decision under the lock attributes the
 	// stores as the evaluation did -- and the record of spent stored logins
 	// as this daemon knows it, unwritten ones included.
 	req.Owners = e.ownerOf
 	req.Record = e.oracleRecord()
-	res, err := switcher.Execute(s, req)
+	res, err := switcher.Execute(ctx, s, req)
 	// Dated from when the attempt RETURNED. A failing write on the slow
 	// keychain this exists for can take up to cclink.WorstCaseSwitch, about
 	// three minutes with the read-back and the waits for the locks, and a wait
@@ -986,6 +989,15 @@ func (e *Engine) execute(ctx context.Context, s *store.Store, req switcher.Reque
 	case switcher.Raced:
 		e.logf("stood down: the live login changed while the switch was being decided")
 		return res, nil
+	case switcher.SessionHeld:
+		// Latched per account, as Stale is and apart from it: the session holding it runs for
+		// as long as somebody works in it, and the plan stops picking the
+		// account on its next pass (switcher.Evaluation).
+		if e.saidHeld != res.Target.UUID {
+			e.saidHeld = res.Target.UUID
+			e.logf("not switching to %s: %s", res.Target.Label(), res.Outcome)
+		}
+		return res, nil
 	case switcher.Stale:
 		// Latched PER ACCOUNT, like saidClaimNotice rather than like
 		// saidOverridden: this state lasts until that account's next poll
@@ -1009,7 +1021,7 @@ func (e *Engine) execute(ctx context.Context, s *store.Store, req switcher.Reque
 		}
 		return res, nil
 	}
-	e.saidStale = ""
+	e.saidStale, e.saidHeld = "", ""
 	if n := res.Claim.Notice; n != "" && n != e.saidClaimNotice {
 		e.saidClaimNotice = n
 		e.logf("%s", n)

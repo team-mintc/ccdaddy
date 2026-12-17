@@ -388,9 +388,9 @@ func newSwitchCmd() *cobra.Command {
 			// already exceptional.
 			var res switcher.Result
 			for attempt := 1; ; attempt++ {
-				res, err = switcher.Execute(s, switcher.Request{
+				res, err = switcher.Execute(cmd.Context(), s, switcher.Request{
 					Target: target, LiveUUID: liveUUID, Force: force, Departure: left,
-					Freshen: freshenWith(cmd.Context()), Expect: named,
+					Freshen: freshenWith(), Expect: named,
 				})
 				if !errors.Is(err, switcher.ErrLiveLoginMoved) || attempt == maxNamingAttempts {
 					break
@@ -454,6 +454,15 @@ func newSwitchCmd() *cobra.Command {
 					v = loginView(s, stores, err)
 				}
 				fmt.Fprintf(cmd.ErrOrStderr(), "Not switching to %s: %s.\n", target.Label(), spentLoginReason(target, hold, v))
+				return WithCode(errSilent, ExitBlocked)
+			}
+			// A session holds the grant: installing it would put one refresh
+			// token in two credential homes.
+			if res.Outcome == switcher.SessionHeld {
+				fmt.Fprintf(cmd.ErrOrStderr(), "Not switching to %s: %s.\n", target.Label(), res.Outcome)
+				fmt.Fprintln(cmd.ErrOrStderr(),
+					"  It is installable again once that session ends and carries its login back. If none\n"+
+						"  is running, `ccdad doctor` names the one that ended without doing so.")
 				return WithCode(errSilent, ExitBlocked)
 			}
 			// Refused, not failed: nothing was written, and the account is

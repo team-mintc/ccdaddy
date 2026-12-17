@@ -15,10 +15,8 @@ import (
 // closed all night, where refusing outright would be correct and useless.
 //
 // One Source per call rather than a package-level one: it holds a clock and an
-// HTTP client, and a CLI process performs exactly one switch.
-func freshenWith(ctx context.Context) func(string) (cclink.Blob, error) {
-	src := newTokenSource()
-	return func(uuid string) (cclink.Blob, error) {
-		return src.Freshen(ctx, uuid)
-	}
+// HTTP client, and a CLI process performs exactly one switch. The context is
+// the one switcher.Execute hands it, which carries the target's grant lock.
+func freshenWith() func(context.Context, string) (cclink.Blob, error) {
+	return newTokenSource().Freshen
 }

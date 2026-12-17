@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -43,7 +44,7 @@ func TestAnIntentStillBeingWrittenIsNotSettledAsNotTaken(t *testing.T) {
 		now := time.Now()
 		settled, _, _ = SettlePending(openStore(t), viewNow(t), now, now)
 	}
-	_, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	_, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
 		t.Fatalf("Execute = %v, want ErrLoginOutcomeUnknown", err)
 	}
@@ -109,7 +110,7 @@ func TestASwitchClearsOnlyItsOwnIntent(t *testing.T) {
 		})
 	}
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"}); err != nil {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := PendingTarget(); got != "u-3" {
@@ -131,7 +132,7 @@ func TestAnIntentThatCouldNotBeWrittenIsReportedWithTheFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	_, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
 		t.Fatalf("Execute = %v, want ErrLoginOutcomeUnknown", err)
 	}
@@ -156,7 +157,7 @@ func TestAnIntentThatCouldNotBeWrittenAheadIsTriedOnceMore(t *testing.T) {
 	}
 	kc.OnWrite = func() { _ = os.Remove(statePath) }
 
-	_, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	_, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
 		t.Fatalf("Execute = %v, want ErrLoginOutcomeUnknown", err)
 	}

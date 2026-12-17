@@ -2,6 +2,7 @@ package switcher
 
 import (
 	"bytes"
+	"context"
 	"testing"
 
 	"github.com/team-mintc/ccdaddy/internal/credhome"
@@ -34,7 +35,7 @@ func TestUnattendedStandsDownWhenAnotherStoreDrivesTheLogin(t *testing.T) {
 
 	before := readLive(t)
 	s := openStore(t)
-	res, err := Execute(s, Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), s, Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +74,7 @@ func TestContendedOutranksRaced(t *testing.T) {
 	liveAs(t, "u-9")
 	standDown(t, "/other/ccdad")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestAttendedSwitchesAnywayAndCarriesTheWarning(t *testing.T) {
 	liveAs(t, "u-1")
 	standDown(t, "/other/ccdad")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +121,7 @@ func TestAlreadyOnOutranksContended(t *testing.T) {
 	liveAs(t, "u-1")
 	standDown(t, "/other/ccdad")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}

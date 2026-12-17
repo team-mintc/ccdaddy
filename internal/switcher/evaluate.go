@@ -242,8 +242,13 @@ func EvaluateContext(ctx context.Context, s *store.Store, opts EvalOptions) (Eva
 	// instead of picking the next candidate. The live account is exempt --
 	// holding it out would read as a reason to LEAVE it, and the hold is about
 	// what ccdad would install, not about the login in use.
+	//
+	// An account a session ccdad seeded holds is not a target for the same
+	// reason: Execute refuses to install its grant (SessionHeld), and a plan
+	// that kept choosing it would stand the engine down for as long as the
+	// session ran.
 	for i := range cands {
-		if cands[i].UUID != liveUUID && ev.Spent[cands[i].UUID].Held() {
+		if cands[i].UUID != liveUUID && (ev.Spent[cands[i].UUID].Held() || sessionHeld(s, cands[i].UUID)) {
 			cands[i].Disabled = true
 		}
 	}
@@ -447,4 +452,15 @@ func Explain(plan strategy.Plan) string {
 			len(plan.Quarantined))
 	}
 	return msg
+}
+
+// sessionHeld reports whether a session ccdad seeded may hold uuid's grant, as
+// a plan asks it: without the grant lock (store.SessionHoldsGrantHint).
+func sessionHeld(s *store.Store, uuid string) bool {
+	creds, err := s.Credentials(uuid)
+	if err != nil {
+		// Nothing installable to hold; Execute says why if it is chosen.
+		return false
+	}
+	return store.SessionHoldsGrantHint(uuid, creds)
 }

@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -114,9 +115,9 @@ func TestExecuteRefusesANonClaudeTarget(t *testing.T) {
 	target := seedCodex(t, "u-codex-1", "c@example.com")
 
 	s := openStore(t)
-	res, err := Execute(s, Request{Target: target})
+	res, err := Execute(context.Background(), s, Request{Target: target})
 	if !errors.Is(err, ErrNotClaude) {
-		t.Fatalf("Execute() = %v, want ErrNotClaude", err)
+		t.Fatalf("Execute(context.Background(), ) = %v, want ErrNotClaude", err)
 	}
 	if res.Outcome != NotSwitched {
 		t.Fatalf("Outcome = %v, want NotSwitched", res.Outcome)

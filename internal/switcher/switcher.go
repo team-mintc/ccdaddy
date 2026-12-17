@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -122,6 +123,12 @@ const (
 	// (Request.Cleared). An unattended swap stands down rather than write over
 	// what may be a managed account mid-rotation. Unattended callers only.
 	Unattributed
+	// SessionHeld: a session ccdad seeded holds the target's grant in a
+	// credential home of its own, or ended without carrying it back, so
+	// installing the stored copy would put one refresh token in two homes.
+	// Nothing was written. Every caller. Appended, for the reason Contended
+	// is.
+	SessionHeld
 )
 
 func (o Outcome) String() string {
@@ -138,6 +145,9 @@ func (o Outcome) String() string {
 		return "that account's stored login is one Claude Code would refresh on sight, and refreshing it here did not succeed"
 	case Unattributed:
 		return "a Claude Code login store holds a login this store cannot name, and overwriting it could take down an account mid-rotation"
+	case SessionHeld:
+		return "a ccdad session holds this account's login in a credential home of its own, or ended without " +
+			"carrying it back, and installing it would spend one refresh token in two homes"
 	case Unreadable:
 		return "this machine's login store cannot be read, so whether an account is live cannot be established"
 	case Switched:
@@ -193,7 +203,11 @@ type Request struct {
 	//
 	// Nil means "cannot refresh", which is a refusal, not permission to
 	// install what is stored.
-	Freshen func(uuid string) (cclink.Blob, error)
+	//
+	// It is handed the context of the target's grant lock, which Execute
+	// holds around it: a refresh takes that lock, and taking it again through
+	// any other context would wait on itself.
+	Freshen func(ctx context.Context, uuid string) (cclink.Blob, error)
 
 	// Cleared are the logins the caller POSITIVELY established hold no
 	// managed account's live grant, by cclink.LoginIdentity: it resolved each
@@ -417,11 +431,15 @@ var claimVerdict = credhome.Decide
 //     store lock while holding a credential lock. Two callers that pick
 //     opposite orders deadlock, and reproducing that needs a daemon and a CLI
 //     racing.
+//   - The target's grant lock (store.WithGrantLock) is outside both, held from
+//     the session-hold check through the write and what is recorded after it.
+//     tokens.Source already takes the store lock under it to save a refresh,
+//     and nothing takes a grant lock while holding either.
 //
 // Nothing is recorded for a write that did not land. A compromised lock means
 // Claude Code may have written after us, so SetActive would assert a login that
 // is not there and the cooldown would hold the engine off its own retry.
-func Execute(s *store.Store, req Request) (Result, error) {
+func Execute(ctx context.Context, s *store.Store, req Request) (Result, error) {
 	res := Result{Target: req.Target}
 
 	// Ahead of the credential read, and that ordering is the whole point. A
@@ -474,6 +492,48 @@ func Execute(s *store.Store, req Request) (Result, error) {
 		return res, nil
 	}
 
+	// EVERYTHING FROM HERE IS DECIDED UNDER THE TARGET'S GRANT LOCK
+	// (store.WithGrantLock), the one every ccdad process about to spend an
+	// account's grant or hand it to a session takes. A switch hands the grant
+	// to Claude Code's own stores, so it is that: no refresh spends the stored
+	// copy between the decision and the write, and no session is seeded with
+	// it, or takes its hold, while the switch writes it. Freshen runs under it
+	// too, with the context that says so.
+	err = store.WithGrantLock(ctx, req.Target.UUID, func(ctx context.Context) error {
+		var err error
+		res, err = installUnderGrantLock(ctx, s, req, res)
+		return err
+	})
+	return res, err
+}
+
+// installUnderGrantLock is the rest of Execute, under the target's grant lock.
+func installUnderGrantLock(ctx context.Context, s *store.Store, req Request, res Result) (Result, error) {
+	// Read again now that the lock is held: what is decided below is decided
+	// on this, and a refresh that finished while the lock was awaited is in
+	// it.
+	creds, err := s.Credentials(req.Target.UUID)
+	if err != nil {
+		return res, err
+	}
+	// A GRANT A SESSION HOLDS IS NOT INSTALLED, for every caller and whatever
+	// the target's expiry. A `ccdad run` session or a probe refreshes the
+	// grant it was seeded with in a credential home of its own, so writing
+	// the stored copy into Claude Code's stores puts one refresh token in two
+	// homes, and since 2026-12-16 whichever refreshes first revokes the
+	// other. A session that ended without carrying its grant back holds the
+	// stored login the same way: it may be a generation that session rotated
+	// past (store.HoldSessionGrant). Asked before Freshen, so nothing is spent
+	// to find out.
+	held, err := store.SessionHoldsGrant(ctx, req.Target.UUID, "", creds)
+	if err != nil {
+		return res, fmt.Errorf("whether a ccdad session holds %s's login: %w", req.Target.Label(), err)
+	}
+	if held {
+		res.Outcome = SessionHeld
+		return res, nil
+	}
+
 	// The staleness precondition, and it runs HERE: after the displacement
 	// gate, so a swap that was going to change nothing does not spend a
 	// refresh grant to do it, and before activateWith, because Freshen reaches
@@ -500,7 +560,7 @@ func Execute(s *store.Store, req Request) (Result, error) {
 			res.Outcome = Stale
 			return res, nil
 		}
-		fresh, ferr := req.Freshen(req.Target.UUID)
+		fresh, ferr := req.Freshen(ctx, req.Target.UUID)
 		// A failed refresh is not this call's error to report. The account is
 		// simply not installable right now, which is an outcome the caller
 		// acts on by choosing someone else — turning it into an error would

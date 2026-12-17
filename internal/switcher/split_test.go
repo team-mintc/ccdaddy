@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -197,7 +198,7 @@ func TestASwitchIsNotAlreadyOnWhileTheFileHoldsSomeoneElse(t *testing.T) {
 	kc := withItem(t, "u-2")
 	recordActive(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -224,7 +225,7 @@ func TestASwitchIsAlreadyOnOnlyWhenEveryStoreAndTheRecordAgree(t *testing.T) {
 	recordActive(t, "u-2")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -247,7 +248,7 @@ func TestAStaleRecordIsCorrectedWithoutAWrite(t *testing.T) {
 	recordActive(t, "u-1")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -277,7 +278,7 @@ func TestASwitchWhoseKeychainWriteLandedAndTimedOutCompletes(t *testing.T) {
 	kc.WriteLandsThenTimesOut = true
 	recordActive(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{
+	res, err := Execute(context.Background(), openStore(t), Request{
 		Target: target, LiveUUID: "u-1", Unattended: true,
 		Departure: strategy.Departure{From: "u-1", Closing: usage.WindowSevenDay},
 	})
@@ -320,7 +321,7 @@ func TestASwitchWhoseKeychainWriteTimedOutWithoutLandingFails(t *testing.T) {
 	kc.WriteTimesOutUnlanded = true
 	recordActive(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err == nil {
 		t.Fatal("Execute succeeded although the item still holds u-1")
 	}
@@ -350,7 +351,7 @@ func TestASwitchWhoseKeychainWriteCannotBeConfirmedClaimsNeither(t *testing.T) {
 	kc.WriteLandsThenTimesOut, kc.ReadsFailAfterWrite = true, true
 	recordActive(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
 		t.Fatalf("Execute = %v, want ErrLoginOutcomeUnknown", err)
 	}

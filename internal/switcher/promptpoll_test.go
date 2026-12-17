@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ func TestASwitchSchedulesAPromptPoll(t *testing.T) {
 	}
 
 	before := time.Now()
-	res, err := Execute(openStore(t), Request{Target: two, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: two, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

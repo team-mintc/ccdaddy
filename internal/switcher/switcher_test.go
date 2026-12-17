@@ -2,6 +2,7 @@ package switcher
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -21,7 +22,7 @@ func TestExecuteInstallsTheTargetAndRecordsIt(t *testing.T) {
 	liveAs(t, "u-1")
 
 	s := openStore(t)
-	res, err := Execute(s, Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), s, Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +49,7 @@ func TestExecuteReportsAlreadyOnWithoutWriting(t *testing.T) {
 	liveAs(t, "u-1")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestExecuteDecidesAlreadyOnFromTheFileUnderTheLock(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+		res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 		done <- outcome{res, err}
 	}()
 
@@ -130,7 +131,7 @@ func TestAnUnattendedExecuteStandsDownWhenTheLiveLoginChanged(t *testing.T) {
 	liveAs(t, "u-3")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +159,7 @@ func TestAnAttendedExecuteProceedsThroughAChangedLiveLogin(t *testing.T) {
 	seed(t, "u-3", "three@example.com")
 	liveAs(t, "u-3")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +191,7 @@ func TestExecuteRecordsNothingWhenTheWriteWasNotDurable(t *testing.T) {
 		return cclock.ErrCompromised
 	}
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if !errors.Is(err, cclock.ErrCompromised) {
 		t.Fatalf("Execute = %v, want an error satisfying errors.Is(err, cclock.ErrCompromised)", err)
 	}
@@ -217,7 +218,7 @@ func TestAnUnattendedExecuteRefusesWhenTheEnvironmentTokenWins(t *testing.T) {
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-SOMETHING")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func TestAnAttendedExecuteSwitchesAnywayAndReportsTheEnvironmentToken(t *testing
 	liveAs(t, "u-1")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-SOMETHING")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestExecuteRefusesAnAccountWithNoLoginToInstall(t *testing.T) {
 	liveAs(t, "u-1")
 	before := readLive(t)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if !errors.Is(err, ErrNoLogin) {
 		t.Fatalf("Execute = %v, want an error satisfying errors.Is(err, ErrNoLogin)", err)
 	}
@@ -288,7 +289,7 @@ func TestExecuteReportsTheUnknownKeysItPreserved(t *testing.T) {
 	target := seed(t, "u-2", "two@example.com")
 	writeLive(t, `{"claudeAiOauth":{"accessToken":"AT-RT-u-1","refreshToken":"RT-u-1"},"somethingNew":{"a":1}}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +317,7 @@ func TestExecuteClearsCcdadsOwnStoredAPIKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +339,7 @@ func TestForceInstallsTheAccountThatIsAlreadyLive(t *testing.T) {
 	target := seed(t, "u-1", "one@example.com")
 	writeLive(t, `{"claudeAiOauth":{"accessToken":"stale","refreshToken":"RT-u-1"}}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Force: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Force: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +367,7 @@ func TestACooldownThatCannotBeStampedDoesNotFailTheSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"})
 	if err != nil {
 		t.Fatalf("Execute = %v, want the switch to stand", err)
 	}

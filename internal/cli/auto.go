@@ -258,10 +258,10 @@ func autoPass(ctx context.Context, em *autoEmitter, n liveowner.Namer) (ExitCode
 	res := switcher.Result{Outcome: switcher.Unattributed, Target: ev.Target,
 		Live: ev.Live, LiveKnown: ev.LiveKnown, LiveState: ev.LiveState}
 	if !clear.Unnamed {
-		res, err = switcher.Execute(s, switcher.Request{
+		res, err = switcher.Execute(ctx, s, switcher.Request{
 			Target: ev.Target, LiveUUID: live, Unattended: true,
 			Departure: ev.Plan.Departure,
-			Freshen:   freshenWith(ctx),
+			Freshen:   freshenWith(),
 			Cleared:   clear.Cleared,
 			Expect:    expect,
 		})
@@ -333,6 +333,15 @@ func autoPass(ctx context.Context, em *autoEmitter, n liveowner.Namer) (ExitCode
 			"managed account stops being recognisable the moment it refreshes. The endpoint is asked " +
 			"again once a minute; if it never can be -- the login's access token has expired -- " +
 			"`ccdad switch` keeps a copy of it and writes.")
+		return ExitBlocked, nil
+	case switcher.SessionHeld:
+		// 4, with the rest of the family: the engine wanted to move and did
+		// not. The plan no longer picks such an account, so reaching this is
+		// a session that took its hold between the plan and the write.
+		em.unchanged(res, "session-held")
+		em.say("Not switching to %s: %s.", ev.Target.Label(), res.Outcome)
+		em.say("It is installable again once that session ends and carries its login back. If none " +
+			"is running, `ccdad doctor` names the one that ended without doing so.")
 		return ExitBlocked, nil
 	case switcher.Unreadable:
 		// Same family, different remedy: that one waits for an identity, this

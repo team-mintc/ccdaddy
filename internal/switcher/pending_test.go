@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestTheIntentIsOnDiskBeforeTheKeychainIsWritten(t *testing.T) {
 	seen := ""
 	kc.OnWrite = func() { seen = PendingTarget() }
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"}); err != nil {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if seen != "u-2" {
@@ -53,7 +54,7 @@ func TestAConfirmedFailureClearsTheIntent(t *testing.T) {
 	liveAs(t, "u-1")
 	withItem(t, "u-1").WritesRefused = true
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"}); err == nil {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"}); err == nil {
 		t.Fatal("a refused keychain write reported success")
 	}
 	if to, _, ok := pendingState(t); ok {
@@ -69,7 +70,7 @@ func TestAStandDownClearsTheIntent(t *testing.T) {
 	liveAs(t, "u-1")
 	withItem(t, "u-1")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "someone-else", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "someone-else", Unattended: true})
 	if err != nil || res.Outcome != Raced {
 		t.Fatalf("Execute = %v, %v; want a raced stand-down", res.Outcome, err)
 	}
@@ -96,7 +97,7 @@ func TestAnAttendedRetryThatIsAlreadyOnCompletesThePendingSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatal(err)
 	}

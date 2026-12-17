@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -290,7 +291,7 @@ func TestUnattendedSwitchStandsDownForAHostInjectedToken(t *testing.T) {
 	liveAs(t, "u-1")
 	seed(t, "u-1", "one@example.com")
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1", Unattended: true})
 	if err != nil {
 		t.Fatal(err)
 	}

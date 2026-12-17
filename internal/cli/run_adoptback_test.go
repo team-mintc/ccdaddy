@@ -89,7 +89,7 @@ func TestAdoptBackCarriesARotationOutOfTheSessionKeychainItem(t *testing.T) {
 		return `{"claudeAiOauth":` + rotated + `}`, true, nil
 	})
 
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != rotated {
@@ -109,7 +109,7 @@ func TestAdoptBackPrefersTheKeychainItemOverTheFile(t *testing.T) {
 		return `{"claudeAiOauth":` + fromItem + `}`, true, nil
 	})
 
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != fromItem {
@@ -127,7 +127,7 @@ func TestAdoptBackReportsAKeychainItItCannotRead(t *testing.T) {
 	locked := errors.New("security find-generic-password: interaction-not-allowed (exit 36)")
 	stubSessionKeychain(t, func(cclink.KeychainItem) (string, bool, error) { return "", false, locked })
 
-	err := adoptBack("u-1", session)
+	err := adoptBack("u-1", session, nil)
 	if err == nil {
 		t.Fatal("adoptBack succeeded; an unreadable item must be reported so the session is kept")
 	}
@@ -146,7 +146,7 @@ func TestAdoptBackIsSilentWhenNeitherStoreHasALogin(t *testing.T) {
 	seedLogin(t, "u-1", `{"accessToken":"a1","refreshToken":"r1"}`)
 	stubSessionKeychain(t, noItem)
 
-	if err := adoptBack("u-1", sessionFor(t)); err != nil {
+	if err := adoptBack("u-1", sessionFor(t), nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != `{"accessToken":"a1","refreshToken":"r1"}` {
@@ -164,7 +164,7 @@ func TestAdoptBackStillReadsTheFileAndReportsAnUnreadableOne(t *testing.T) {
 	session := sessionFor(t)
 	fromFile := `{"accessToken":"a2","refreshToken":"r2"}`
 	writeSessionFile(t, session, fromFile)
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != fromFile {
@@ -177,7 +177,7 @@ func TestAdoptBackStillReadsTheFileAndReportsAnUnreadableOne(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(broken.home, ccpath.CredentialsFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := adoptBack("u-1", broken); err == nil {
+	if err := adoptBack("u-1", broken, nil); err == nil {
 		t.Fatal("adoptBack succeeded on an unreadable credentials file")
 	}
 }
@@ -225,7 +225,7 @@ func TestAdoptBackRefusesACredentialClaudeCodeZeroed(t *testing.T) {
 		return `{"claudeAiOauth":` + zeroed + `}`, true, nil
 	})
 
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != alive {
@@ -244,7 +244,7 @@ func TestAdoptBackStillTakesARecordThatCarriesAGrant(t *testing.T) {
 		return `{"claudeAiOauth":` + rotated + `}`, true, nil
 	})
 
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != rotated {
@@ -267,7 +267,7 @@ func TestAdoptBackRefusesAGrantTheStoreHasAlreadyMovedPast(t *testing.T) {
 		return `{"claudeAiOauth":` + older + `}`, true, nil
 	})
 
-	err := adoptBack("u-1", session)
+	err := adoptBack("u-1", session, nil)
 	if err == nil {
 		t.Fatal("adoptBack succeeded with a grant older than the stored one")
 	}
@@ -290,7 +290,7 @@ func TestAdoptBackStillTakesAGrantNewerThanTheStoredOne(t *testing.T) {
 		return `{"claudeAiOauth":` + newer + `}`, true, nil
 	})
 
-	if err := adoptBack("u-1", session); err != nil {
+	if err := adoptBack("u-1", session, nil); err != nil {
 		t.Fatalf("adoptBack: %v", err)
 	}
 	if got := storedOAuth(t, "u-1"); got != newer {

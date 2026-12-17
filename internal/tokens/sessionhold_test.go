@@ -11,17 +11,26 @@ import (
 	"github.com/team-mintc/ccdaddy/internal/store"
 )
 
+// holdSession takes a session hold on uuid's grant, seeded with its stored
+// login, and answers the function that settles it.
 func holdSession(t *testing.T, uuid string) func() error {
 	t.Helper()
-	var release func() error
+	var hold *store.SessionHold
 	if err := store.WithGrantLock(context.Background(), uuid, func(ctx context.Context) error {
-		var err error
-		release, err = store.HoldSessionGrant(ctx, uuid, "")
+		st, err := store.Open()
+		if err != nil {
+			return err
+		}
+		stored, err := st.Credentials(uuid)
+		if err != nil {
+			return err
+		}
+		hold, err = store.HoldSessionGrant(ctx, uuid, "", stored)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	return release
+	return func() error { return hold.Settle(context.Background()) }
 }
 
 // A `ccdad run` session -- either mode -- or a probe holds the account's grant

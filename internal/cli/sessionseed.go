@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/team-mintc/ccdaddy/internal/cclink"
 	"github.com/team-mintc/ccdaddy/internal/store"
@@ -61,13 +62,14 @@ type seedRequest struct {
 //     first kills the other.
 //
 // refusal is why the login is not seeded, in the words that follow a
-// command's own "not running X:"; err is a failure to find out. The release it
-// answers gives the hold back, and is called only once the session's grant has been carried
-// back into the store (adoptBack) -- before that, the stored copy is a
-// generation the session may already have spent.
+// command's own "not running X:"; err is a failure to find out. The hold it
+// answers is settled only once the session's grant has been carried back into
+// the store (adoptBack), and abandoned when it could not be -- before that,
+// the stored copy is a generation the session may already have spent, and an
+// abandoned hold goes on keeping it from every spender (store.SessionHold).
 func sessionSeed(ctx context.Context, s *store.Store, req seedRequest) (g seededGrant, refusal string, err error) {
 	var blob cclink.Blob
-	var release func()
+	var hold *store.SessionHold
 	a := req.account
 	stored, err := s.Credentials(a.UUID)
 	if err != nil {
@@ -76,22 +78,51 @@ func sessionSeed(ctx context.Context, s *store.Store, req seedRequest) (g seeded
 	if !seedsLogin(stored) {
 		// A token ccdad holds, handed over another way (authorise): no grant
 		// is seeded, so there is nothing to spend and nothing to hold.
-		return seededGrant{blob: stored, release: func() {}}, "", nil
+		return seededGrant{blob: stored}, "", nil
 	}
 	err = store.WithGrantLock(ctx, a.UUID, func(ctx context.Context) error {
+		reclaimLeftSessions(ctx, a, req.log)
 		var kept cclink.Blob
 		if req.prior != nil {
 			// A session running in the profile now owns what is in it: the
 			// keychain item may be its only copy of the grant. This one joins
 			// it rather than reclaiming.
-			running, err := store.SharedHomeHeld(ctx, a.UUID, req.sharedHome)
+			running, ready, left, err := store.SharedHomeState(ctx, a.UUID, req.sharedHome)
 			if err != nil {
 				return err
 			}
-			if running {
+			switch {
+			case running && !ready:
+				// The session running there has not written its login into
+				// the profile yet; joining now would start on whatever the
+				// profile held before.
+				refusal = "another --full-profile session of it is starting; run this again in a moment"
+				return nil
+			case running, left && !store.ChildLocksPass:
+				// A session running there owns what the profile holds. So
+				// may one whose ccdad died, where its claude could not
+				// inherit the hold's lock and still runs unseen: joining
+				// shares the profile, and Claude Code's refresh lock in it,
+				// where carrying back would take the grant from under it.
 				g.joined = true
-			} else if kept, err = reclaimProfile(a.UUID, *req.prior); err != nil {
-				return err
+			default:
+				// Asked before the carry-back, which clears the profile's
+				// keychain item, the store Claude Code reads first.
+				carried := homeHoldsGrant(*req.prior)
+				if kept, err = reclaimProfile(ctx, a.UUID, req.sharedHome, *req.prior); err != nil {
+					return err
+				}
+				// What the profile held is in the store now, so a session
+				// of it that ended without carrying back -- its ccdad
+				// killed, say -- holds nothing any more. Not when the
+				// profile held no login to carry back: the grant that
+				// session rotated to is then nowhere, and the stored login
+				// may be the one it spent.
+				if carried {
+					if err := store.SettleSessionHome(ctx, a.UUID, req.sharedHome); err != nil {
+						return err
+					}
+				}
 			}
 		}
 		d, err := decideSeed(ctx, s, req)
@@ -108,9 +139,15 @@ func sessionSeed(ctx context.Context, s *store.Store, req seedRequest) (g seeded
 		blob = carryOver(kept, blob)
 		// "Cannot read Claude Code's stores" is not "Claude Code is using
 		// nobody": the login it is using may be this one.
-		if d.storesErr != nil {
+		storesErr := d.storesErr
+		if storesErr == nil {
+			// The file behind the item is a store Claude Code falls back to,
+			// and one that could not be read holds no login Logins can name.
+			storesErr = d.stores.FileErr
+		}
+		if storesErr != nil {
 			refusal = fmt.Sprintf("Claude Code's login stores could not be read (%v), so whether it is using "+
-				"this login now cannot be ruled out", d.storesErr)
+				"this login now cannot be ruled out", storesErr)
 			return nil
 		}
 		for _, login := range d.stores.Logins() {
@@ -121,33 +158,23 @@ func sessionSeed(ctx context.Context, s *store.Store, req seedRequest) (g seeded
 				return nil
 			}
 		}
-		held, err := store.SessionHoldsGrant(ctx, a.UUID, req.sharedHome)
+		held, err := store.SessionHoldsGrant(ctx, a.UUID, req.sharedHome, blob)
 		if err != nil {
 			return err
 		}
 		if held {
-			refusal = "another ccdad session is using its login in a credential home of its own, and a second " +
-				"copy would spend the same refresh token: whichever refreshes first logs the other out. " +
-				"Wait for that session to end"
+			refusal = "another ccdad session is using its login in a credential home of its own, or one ended " +
+				"without carrying its login back (`ccdad doctor` names it), and a second copy would spend the " +
+				"same refresh token: whichever refreshes first logs the other out. Wait for that session to end"
 			return nil
 		}
-		unlock, err := store.HoldSessionGrant(ctx, a.UUID, req.sharedHome)
-		if err != nil {
-			return err
-		}
-		release = func() { _ = unlock() }
-		return nil
+		hold, err = store.HoldSessionGrant(ctx, a.UUID, req.sharedHome, blob)
+		return err
 	})
 	if err != nil || refusal != "" {
-		if release != nil {
-			release()
-		}
 		return seededGrant{}, refusal, err
 	}
-	if release == nil {
-		release = func() {}
-	}
-	g.blob, g.release = blob, release
+	g.blob, g.hold = blob, hold
 	return g, "", nil
 }
 
@@ -155,8 +182,9 @@ func sessionSeed(ctx context.Context, s *store.Store, req seedRequest) (g seeded
 type seededGrant struct {
 	// blob is the credential the session is given.
 	blob cclink.Blob
-	// release gives the session hold back; see sessionSeed.
-	release func()
+	// hold is the session hold, nil when no grant was seeded; see
+	// sessionSeed and carryBack.
+	hold *store.SessionHold
 	// joined is a session joining one already running in its shared home:
 	// the home's credential stores are that session's, holding the grant as
 	// it now is, and are not written -- a seed would put back a generation it
@@ -229,17 +257,73 @@ func decideSeed(ctx context.Context, s *store.Store, req seedRequest) (seedDecis
 // moved past. A leftover newer than the store is carried back, so the decision
 // is taken on it; one older is a revoked generation and is dropped with the
 // item.
-func reclaimProfile(uuid string, prior runSession) (cclink.Blob, error) {
+func reclaimProfile(ctx context.Context, uuid, sharedHome string, prior runSession) (cclink.Blob, error) {
 	left, err := sessionCredentials(prior)
 	if err != nil {
 		return nil, fmt.Errorf("the profile at %s holds credentials that could not be read (%w); "+
 			"it is left as it is", prior.home, err)
 	}
-	if err := adoptBack(uuid, prior); err != nil && !errors.Is(err, errSessionBehind) {
+	carrying := func(b cclink.Blob) error { return store.CarryingFromHome(ctx, uuid, sharedHome, b) }
+	if err := adoptBack(uuid, prior, carrying); err != nil && !errors.Is(err, errSessionBehind) {
 		return nil, fmt.Errorf("the profile at %s holds a login that could not be carried back into the store "+
 			"(%w); it is left as it is", prior.home, err)
 	}
 	return left, deleteSessionKeychainItem(prior)
+}
+
+// reclaimLeftSessions carries back what each session of a's in a home of
+// its own left when its ccdad ended without doing so -- killed, or the
+// machine powered off -- and forgets its hold once its grant is accounted
+// for in the store, before the next session's login is decided. Nothing runs
+// for such a session any more (store.LeftSessionHolds), so its home is a
+// leftover. Without this the hold, and the stored login with it, lasted until
+// the account was logged in again, even for a session that had rotated
+// nothing. A leftover that cannot be carried back keeps its hold and its
+// directory, and is said on log; the session being seeded is then refused by
+// the hold, as before.
+func reclaimLeftSessions(ctx context.Context, a store.Account, log io.Writer) {
+	left, err := store.LeftSessionHolds(ctx, a.UUID)
+	if err != nil {
+		noteLeft(log, "%s's left session holds could not be read (%v)", a.Label(), err)
+		return
+	}
+	for _, l := range left {
+		session := ownSessionAt(l.Home)
+		// A home with no login to carry back -- gone, or one whose refresh
+		// was refused -- says nothing about the grant the session rotated
+		// to, and the stored login may be the one it spent.
+		if !homeHoldsGrant(session) {
+			continue
+		}
+		if err := adoptBack(a.UUID, session, func(b cclink.Blob) error { return l.Carrying(ctx, b) }); err != nil &&
+			!errors.Is(err, errSessionBehind) {
+			noteLeft(log, "the session %s left for %s could not be carried back (%v); it is kept", l.Home, a.Label(), err)
+			continue
+		}
+		if err := l.Forget(ctx); err != nil {
+			noteLeft(log, "the hold of the session %s left for %s could not be forgotten (%v)", l.Home, a.Label(), err)
+			continue
+		}
+		if err := removeSession(session); err != nil {
+			noteLeft(log, "could not remove the session directory %s (%v); 'ccdad doctor' reports it", l.Home, err)
+		}
+	}
+}
+
+// homeHoldsGrant reports whether a session's home holds a login with a
+// refresh grant in it.
+func homeHoldsGrant(session runSession) bool {
+	if _, err := os.Stat(session.home); err != nil {
+		return false
+	}
+	fresh, ok, err := sessionLogin(session)
+	return err == nil && ok && carriesGrant(fresh)
+}
+
+func noteLeft(log io.Writer, format string, args ...any) {
+	if log != nil {
+		fmt.Fprintf(log, "note: "+format+".\n", args...)
+	}
 }
 
 // carryOver is the credential a profile's session is seeded with: the login
@@ -260,4 +344,62 @@ func carryOver(left, seed cclink.Blob) cclink.Blob {
 		out[k] = v
 	}
 	return out
+}
+
+// settle gives the session hold back once its grant is accounted for in the
+// store. A failure is said on log, and answered.
+func (g seededGrant) settle(ctx context.Context, log io.Writer) error {
+	err := g.hold.Settle(context.WithoutCancel(ctx))
+	if err != nil && log != nil {
+		fmt.Fprintf(log, "note: the session's hold on its login could not be given back (%v); "+
+			"'ccdad doctor' reports it.\n", err)
+	}
+	return err
+}
+
+// carryBack carries the session's grant back into the store (adoptBack)
+// under the account's grant lock, and gives the session hold back by what
+// came of it: settled once the grant is accounted for in the store, abandoned
+// when not, so the stored login the session may have rotated past stays held
+// (store.SessionHold). Every session in the session's home is told of what is
+// stored before it is (store.SessionHold.Carrying). A carry-back that failed
+// still settles when the session's login is the one it was seeded with: it
+// rotated nothing, and the store already holds its grant. The error is the
+// carry-back's, for the caller to keep the session's directory by.
+func (g seededGrant) carryBack(ctx context.Context, uuid string, session runSession, log io.Writer) error {
+	ctx = context.WithoutCancel(ctx)
+	var aerr error
+	err := store.WithGrantLock(ctx, uuid, func(ctx context.Context) error {
+		aerr = adoptBack(uuid, session, func(b cclink.Blob) error { return g.hold.Carrying(ctx, b) })
+		return nil
+	})
+	if err == nil {
+		err = aerr
+	}
+	if err != nil && !sessionRotatedFrom(session, g.blob) {
+		_ = g.settle(ctx, log)
+		return err
+	}
+	if err != nil {
+		_ = g.hold.Abandon()
+		return err
+	}
+	// A hold that could not be given back is an error too: the caller keeps
+	// the session's directory, which the account's next session carries back
+	// and forgets the hold by (reclaimLeftSessions).
+	return g.settle(ctx, log)
+}
+
+// sessionRotatedFrom reports whether the session's login may be other than
+// seeded: it is, or it cannot be read.
+func sessionRotatedFrom(session runSession, seeded cclink.Blob) bool {
+	fresh, ok, err := sessionLogin(session)
+	if err != nil {
+		return true
+	}
+	if !ok {
+		return false
+	}
+	id := cclink.LoginIdentity(cclink.Blob{"claudeAiOauth": fresh})
+	return id == "" || id != cclink.LoginIdentity(seeded)
 }

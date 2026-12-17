@@ -285,17 +285,22 @@ func probeQuotaNoticer(w io.Writer) func() {
 // token the server has already rotated to; that is exactly the leftover
 // `ccdad doctor`'s sessions check reports, and this command's note says so in
 // the same words `run`'s does.
-func probeOne(cmd *cobra.Command, a store.Account, blob cclink.Blob, o probeOptions) error {
+//
+// It gives granted's hold back as `run` does (seededGrant.carryBack).
+func probeOne(cmd *cobra.Command, a store.Account, granted seededGrant, o probeOptions) error {
+	blob := granted.blob
 	// newProbeSession, not newSession: a probe scopes its global config as well
 	// as its credentials, or its turn stamps the probed account's identity into
 	// the machine's ~/.claude.json. newProbeSession's header carries the
 	// measurement and the incident.
 	session, err := newProbeSession(a.UUID)
 	if err != nil {
+		granted.settle(cmd.Context(), cmd.ErrOrStderr())
 		return err
 	}
 	defer func() {
-		if aerr := adoptBack(a.UUID, session); aerr != nil {
+		aerr := granted.carryBack(cmd.Context(), a.UUID, session, cmd.ErrOrStderr())
+		if aerr != nil {
 			fmt.Fprintf(cmd.ErrOrStderr(),
 				"note: %s's probe session credentials could not be carried back into the store (%v).\n"+
 					"They are kept at %s; 'ccdad doctor' reports it.\n", a.Label(), aerr, session.home)
@@ -310,12 +315,23 @@ func probeOne(cmd *cobra.Command, a store.Account, blob cclink.Blob, o probeOpti
 	if serr := seedSession(blob, session.home); serr != nil {
 		return serr
 	}
+	if err := granted.hold.SetHome(cmd.Context(), session.home); err != nil {
+		return err
+	}
+	child, err := granted.hold.ChildLock()
+	if err != nil {
+		return err
+	}
+	if child != nil {
+		defer child.Close()
+	}
 	code, cerr := startChild(launchSpec{
-		Path:    o.claude,
-		Args:    probeArgs(o.model),
-		Env:     session.env,
-		Timeout: probeTimeout,
-		Silent:  true,
+		ExtraFiles: extraFiles(child),
+		Path:       o.claude,
+		Args:       probeArgs(o.model),
+		Env:        session.env,
+		Timeout:    probeTimeout,
+		Silent:     true,
 	})
 	if cerr == nil && code != ExitOK {
 		cerr = fmt.Errorf("claude exited %d", code)
@@ -470,7 +486,7 @@ func newProbeCmd() *cobra.Command {
 				entry, _ := cache.Get(a.UUID)
 				o.window = probeWindow(o.model, entry.Snapshot)
 				reason, mistake := probeSkip(a, blob, entry, o)
-				release := func() {}
+				var granted seededGrant
 				if reason == "" {
 					// Only once the probe is going ahead: a stored login past
 					// use is refreshed here, and a probe the gate would have
@@ -478,7 +494,9 @@ func newProbeCmd() *cobra.Command {
 					// seeded with what this decides on, not with blob, and the
 					// gate is asked again about that: the credential may have
 					// changed since.
-					granted, refusal, serr := sessionSeed(cmd.Context(), s, seedRequest{account: a, log: stderr})
+					var refusal string
+					var serr error
+					granted, refusal, serr = sessionSeed(cmd.Context(), s, seedRequest{account: a, log: stderr})
 					if serr != nil {
 						if !all {
 							return serr
@@ -492,12 +510,13 @@ func newProbeCmd() *cobra.Command {
 					case refusal != "":
 						reason = fmt.Sprintf("not probing %s: %s", a.Label(), refusal)
 					default:
-						blob, release = granted.blob, granted.release
+						blob = granted.blob
 						reason, mistake = probeSkip(a, blob, entry, o)
 					}
 				}
 				if reason != "" {
-					release()
+					// Nothing was handed to a Claude Code.
+					granted.settle(cmd.Context(), stderr)
 				}
 				if reason != "" {
 					if all {
@@ -512,8 +531,7 @@ func newProbeCmd() *cobra.Command {
 				}
 				notice()
 				spent++
-				perr := probeOne(cmd, a, blob, o)
-				release()
+				perr := probeOne(cmd, a, granted, o)
 				if perr != nil {
 					failed++
 					fmt.Fprintf(stderr, "note: %s's probe failed: %v\n", a.Label(), perr)

@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -53,7 +54,7 @@ func TestARepairStandsDownWhenTheStoredLoginMovedUnderIt(t *testing.T) {
 		}
 	})
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -73,7 +74,7 @@ func TestAnAttendedSwitchSaysWhenTheStoredLoginMovedUnderIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"}); !errors.Is(err, ErrStoredLoginMoved) {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"}); !errors.Is(err, ErrStoredLoginMoved) {
 		t.Fatalf("Execute = %v, want ErrStoredLoginMoved", err)
 	}
 }
@@ -92,7 +93,7 @@ func TestARepairStandsDownWhenEitherStoreMovedUnderIt(t *testing.T) {
 	target, _ := s.Get("u-2")
 	interposeLock(t, func() { writeLive(t, itemLogin("someone-else")) })
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -115,7 +116,7 @@ func TestARepairThatWritesRefusesALoginClaudeCodeWouldRefreshOnSight(t *testing.
 	raw, _ := expiring["claudeAiOauth"]
 	withItem(t, "u-2").Set(`{"claudeAiOauth":` + string(raw) + `}`)
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Now: at(fixedNow)})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Now: at(fixedNow)})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -132,7 +133,7 @@ func TestARepairThatWritesRefusesALoginClaudeCodeWouldRefreshOnSight(t *testing.
 func TestASyncRepairStampsNoCooldown(t *testing.T) {
 	splitOnto(t)
 	target, _ := openStore(t).Get("u-2")
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -152,7 +153,7 @@ func TestASyncRepairStampsNoCooldown(t *testing.T) {
 func TestAnAttendedSwitchToTheLiveAccountStampsNoCooldown(t *testing.T) {
 	splitOnto(t)
 	target, _ := openStore(t).Get("u-2")
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2"})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2"})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -169,7 +170,7 @@ func TestAnAttendedSwitchToTheLiveAccountStampsNoCooldown(t *testing.T) {
 func TestARepairThatCompletesAnEngineSwitchRecordsItsDeparture(t *testing.T) {
 	splitOnto(t)
 	target, _ := openStore(t).Get("u-2")
-	_, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true,
+	_, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true,
 		Departure: strategy.Departure{From: "u-1", Closing: usage.WindowFiveHour}})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
@@ -209,14 +210,14 @@ func TestTheOraclesOwnersReachTheDecisionUnderTheLock(t *testing.T) {
 	s := openStore(t)
 	decided := ViewLogin(st, s.Accounts(), s.Credentials, s.ActiveUUID(), owners).At()
 
-	without, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
+	without, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if without.Outcome != Unattributed {
 		t.Fatalf("precondition: without the owners the outcome = %v, want unattributed", without.Outcome)
 	}
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true,
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true,
 		Expect: &decided, Owners: owners})
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +238,7 @@ func TestAnAttendedUnconfirmedSwitchLeavesItsIntentOnDisk(t *testing.T) {
 	kc := withItem(t, "u-1")
 	kc.WriteLandsThenTimesOut, kc.ReadsFailAfterWrite = true, true
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"}); !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"}); !errors.Is(err, cclink.ErrLoginOutcomeUnknown) {
 		t.Fatalf("Execute = %v, want ErrLoginOutcomeUnknown", err)
 	}
 	if got := PendingTarget(); got != "u-2" {
@@ -261,7 +262,7 @@ func TestAnAttendedSwitchWritesNothingOverALoginThatLandedAfterItNamedTheStores(
 	target, _ := s.Get("u-2")
 	interposeLock(t, func() { writeLive(t, itemLogin("refreshed-meanwhile")) })
 
-	if _, err := Execute(openStore(t), Request{Target: target, Expect: &named}); !errors.Is(err, ErrLiveLoginMoved) {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, Expect: &named}); !errors.Is(err, ErrLiveLoginMoved) {
 		t.Fatalf("Execute = %v, want ErrLiveLoginMoved", err)
 	}
 	if !strings.Contains(string(readLive(t)), "RT-refreshed-meanwhile") {

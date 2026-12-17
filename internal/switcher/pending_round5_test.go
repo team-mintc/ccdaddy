@@ -1,6 +1,7 @@
 package switcher
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestATakenOverIntentSurvivesARacedRepair(t *testing.T) {
 	target, _ := openStore(t).Get("u-2")
 	interposeLock(t, func() { writeLive(t, itemLogin("someone-else")) })
 
-	res, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
+	res, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true, Expect: &decided})
 	if err != nil || res.Outcome != Raced || !res.CompletedPending {
 		t.Fatalf("precondition: Execute = %v, %v, completed=%v; want a raced takeover", res.Outcome, err, res.CompletedPending)
 	}
@@ -45,7 +46,7 @@ func TestATakenOverIntentSurvivesAKeychainReadFailureUnderTheLock(t *testing.T) 
 	target, _ := openStore(t).Get("u-2")
 	kc.FailReads(true)
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true}); err == nil {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-2", Unattended: true, Sync: true}); err == nil {
 		t.Fatal("precondition: the keychain read under the lock did not fail")
 	}
 	if got := PendingTarget(); got != "u-2" {
@@ -63,7 +64,7 @@ func TestATakenOverIntentSurvivesAStoredLoginThatMoved(t *testing.T) {
 		}
 	})
 
-	if _, err := Execute(openStore(t), Request{Target: target, LiveUUID: "u-1"}); !errors.Is(err, ErrStoredLoginMoved) {
+	if _, err := Execute(context.Background(), openStore(t), Request{Target: target, LiveUUID: "u-1"}); !errors.Is(err, ErrStoredLoginMoved) {
 		t.Fatalf("precondition: Execute = %v, want ErrStoredLoginMoved", err)
 	}
 	if got := PendingTarget(); got != "u-2" {

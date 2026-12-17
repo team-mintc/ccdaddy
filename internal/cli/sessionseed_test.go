@@ -72,8 +72,15 @@ func sessionHolds(t *testing.T, uuid string) bool {
 	t.Helper()
 	var held bool
 	if err := store.WithGrantLock(context.Background(), uuid, func(ctx context.Context) error {
-		var err error
-		held, err = store.SessionHoldsGrant(ctx, uuid, "")
+		st, err := store.Open()
+		if err != nil {
+			return err
+		}
+		stored, err := st.Credentials(uuid)
+		if err != nil {
+			return err
+		}
+		held, err = store.SessionHoldsGrant(ctx, uuid, "", stored)
 		return err
 	}); err != nil {
 		t.Error(err)
@@ -211,9 +218,16 @@ func TestRunHoldsTheGrantUntilTheSessionIsCarriedBack(t *testing.T) {
 			t.Cleanup(func() { sessionKeychainRead = saved })
 			sessionKeychainRead = func(cclink.KeychainItem) (string, bool, error) {
 				// A profile is also read before it is seeded, under the
-				// grant lock; only the read after the session counts.
+				// grant lock; only the read after the session counts. The
+				// carry-back runs under the grant lock too, so it is asked
+				// as a plan asks, without it.
 				if started {
-					heldAtCarryBack = sessionHolds(t, "u-1")
+					st, err := store.Open()
+					if err != nil {
+						t.Error(err)
+					}
+					stored, _ := st.Credentials("u-1")
+					heldAtCarryBack = store.SessionHoldsGrantHint("u-1", stored)
 				}
 				return "", false, cclink.ErrKeychainUnsupported
 			}
@@ -485,5 +499,249 @@ func TestRunDoesNotSeedALoginWhenClaudeCodesStoresCannotBeRead(t *testing.T) {
 	code, _, stderr, top := runRoot(t, "run", "a@example.com")
 	if code != ExitBlocked || stub.started {
 		t.Fatalf("exit = %d, started = %v; want %d and no session:\n%s%s", code, stub.started, ExitBlocked, top, stderr)
+	}
+}
+
+// A session whose grant could not be carried back -- its credentials file
+// unreadable here, a store that would not write -- may have rotated past the
+// stored login. Its hold outlives the session, so nothing spends the stored
+// login or seeds a second session with it, and doctor names it, until the
+// store holds another login.
+func TestASessionThatCouldNotBeCarriedBackKeepsItsHold(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	seedAccount(t, "u-1", "a@example.com")
+	stubClaudeDuring(t, ExitOK, func(spec launchSpec) {
+		home, _ := envOf(spec.Env, "CLAUDE_SECURESTORAGE_CONFIG_DIR")
+		if err := os.WriteFile(filepath.Join(home, ccpath.CredentialsFile), []byte("not json"), 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	if code, _, stderr, top := runRoot(t, "run", "a@example.com"); code != ExitOK {
+		t.Fatalf("exit = %d:\n%s%s", code, top, stderr)
+	}
+	if !sessionHolds(t, "u-1") {
+		t.Fatal("the hold of a session that was not carried back was given up with it")
+	}
+	root := os.Getenv("CCDAD_HOME")
+	if c := checkSessionHolds(root, true, true); c.Level != levelWarn || !strings.Contains(c.Detail, "a@example.com") {
+		t.Fatalf("doctor's session-holds row is %s: %s", c.Level, c.Detail)
+	}
+
+	stub := stubClaude(t, ExitOK)
+	if code, _, stderr, top := runRoot(t, "run", "a@example.com"); code != ExitBlocked || stub.started {
+		t.Fatalf("exit = %d, started = %v; want %d and no second session on the held login:\n%s%s",
+			code, stub.started, ExitBlocked, top, stderr)
+	}
+
+	// Logged in again: the store holds a login no session was seeded from.
+	st, err := store.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := st.Get("u-1")
+	if err := st.Add(a, credsFor("RT-u-1-new")); err != nil {
+		t.Fatal(err)
+	}
+	if sessionHolds(t, "u-1") {
+		t.Fatal("the hold outlived the stored login it was protecting")
+	}
+	if c := checkSessionHolds(root, true, true); c.Level != levelOK {
+		t.Fatalf("doctor's session-holds row is %s once the store moved on: %s", c.Level, c.Detail)
+	}
+}
+
+// A --full-profile session whose ccdad died left its hold on the profile.
+// The profile's next session carries what the profile holds back into the
+// store, and then that hold protects nothing: the stored login -- here past
+// use -- is refreshed and the session starts.
+func TestTheNextFullProfileSessionSettlesTheProfilesLeftHold(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	stale := loginExpiring("RT-u-1", time.Now().Add(-time.Hour))
+	seedAccountLogin(t, "u-1", "a@example.com", stale)
+	if err := store.WithGrantLock(context.Background(), "u-1", func(ctx context.Context) error {
+		h, err := store.HoldSessionGrant(ctx, "u-1", profileHome, stale)
+		if err != nil {
+			return err
+		}
+		if err := h.SetHome(ctx, profilePathFor("u-1")); err != nil {
+			return err
+		}
+		return h.Abandon()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !sessionHolds(t, "u-1") {
+		t.Fatal("the profile's left hold does not hold")
+	}
+	// What that session left in the profile: the login, never rotated.
+	profile := profilePathFor("u-1")
+	if err := os.MkdirAll(profile, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(stale)
+	if err := os.WriteFile(filepath.Join(profile, ccpath.CredentialsFile), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stubTokenEndpoint(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"access_token":"AT-new","refresh_token":"RT-new","expires_in":28800,"scope":"user:inference user:profile"}`)
+	})
+	stub := stubClaude(t, ExitOK)
+	if code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com"); code != ExitOK || !stub.started {
+		t.Fatalf("exit = %d, started = %v:\n%s%s", code, stub.started, top, stderr)
+	}
+	if sessionHolds(t, "u-1") {
+		t.Fatal("the hold outlived the profile's next session")
+	}
+}
+
+// A --full-profile session that carries the profile's rotation back tells
+// every other session of the profile first, so one still running there -- its
+// Claude Code may rotate past what was stored -- goes on holding the stored
+// login if it ends without carrying back.
+func TestACarryBackFromTheProfileIsHeldForItsOtherSessions(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	seedAccount(t, "u-1", "a@example.com")
+	// A session already running in the profile, as far as the hold can tell.
+	var other *store.SessionHold
+	if err := store.WithGrantLock(context.Background(), "u-1", func(ctx context.Context) error {
+		var err error
+		other, err = store.HoldSessionGrant(ctx, "u-1", profileHome, credsFor("RT-u-1"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.SetHome(context.Background(), profilePathFor("u-1")); err != nil {
+		t.Fatal(err)
+	}
+	stubClaudeDuring(t, ExitOK, func(spec launchSpec) {
+		home, _ := envOf(spec.Env, "CLAUDE_CONFIG_DIR")
+		if err := os.WriteFile(filepath.Join(home, ccpath.CredentialsFile),
+			[]byte(liveLoginJSON("RT-u-1-rotated", "")), 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+	if code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com"); code != ExitOK {
+		t.Fatalf("exit = %d:\n%s%s", code, top, stderr)
+	}
+	if got := storedRefreshOf(t, "u-1"); got != "refresh:RT-u-1-rotated" {
+		t.Fatalf("u-1 stores %q, want the profile's rotation carried back", got)
+	}
+	if err := other.Abandon(); err != nil {
+		t.Fatal(err)
+	}
+	if !sessionHolds(t, "u-1") {
+		t.Fatal("the login carried back from the profile reads as free beside a session of it that did not carry back")
+	}
+}
+
+// A session whose ccdad was killed -- or whose machine lost power -- left its
+// hold and its directory. Nothing runs for it any more, so the account's next
+// session carries the directory back and forgets the hold, whether the
+// session rotated its grant or not, instead of leaving the stored login held
+// until the account is logged in again.
+func TestTheNextSessionCarriesBackOneAKilledCcdadLeft(t *testing.T) {
+	if !store.ChildLocksPass {
+		t.Skip("a hold nothing holds may be a claude still running here, so it is not carried back")
+	}
+	for _, rotated := range []bool{true, false} {
+		isolate(t)
+		suppressAutoStart(t)
+		seedAccount(t, "u-1", "a@example.com")
+		left, err := newSession("u-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		login := "RT-u-1"
+		if rotated {
+			login = "RT-u-1-rotated"
+		}
+		if err := os.WriteFile(filepath.Join(left.home, ccpath.CredentialsFile),
+			[]byte(liveLoginJSON(login, "")), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var h *store.SessionHold
+		if err := store.WithGrantLock(context.Background(), "u-1", func(ctx context.Context) error {
+			h, err = store.HoldSessionGrant(ctx, "u-1", "", credsFor("RT-u-1"))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SetHome(context.Background(), left.home); err != nil {
+			t.Fatal(err)
+		}
+		_ = h.Abandon() // the kill
+
+		stub := stubClaude(t, ExitOK)
+		if code, _, stderr, top := runRoot(t, "run", "a@example.com"); code != ExitOK || !stub.started {
+			t.Fatalf("rotated=%v: exit = %d, started = %v:\n%s%s", rotated, code, stub.started, top, stderr)
+		}
+		if got := storedRefreshOf(t, "u-1"); got != "refresh:"+login {
+			t.Fatalf("rotated=%v: u-1 stores %q, want the left session's login", rotated, got)
+		}
+		if sessionHolds(t, "u-1") {
+			t.Fatalf("rotated=%v: the left hold outlived the next session", rotated)
+		}
+		if _, err := os.Stat(left.home); !os.IsNotExist(err) {
+			t.Fatalf("rotated=%v: the left directory is still there (stat: %v)", rotated, err)
+		}
+	}
+}
+
+// A --full-profile session joins one already running in the profile only once
+// that one has written its login there: joining earlier would start on
+// whatever the profile held before -- a generation the first session's seeding
+// may have just refreshed past.
+func TestAFullProfileSessionDoesNotJoinOneStillStarting(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	seedAccount(t, "u-1", "a@example.com")
+	var starting *store.SessionHold
+	if err := store.WithGrantLock(context.Background(), "u-1", func(ctx context.Context) error {
+		var err error
+		starting, err = store.HoldSessionGrant(ctx, "u-1", profileHome, credsFor("RT-u-1"))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = starting.Settle(context.Background()) }()
+	stub := stubClaude(t, ExitOK)
+	code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com")
+	if code != ExitBlocked || stub.started || !strings.Contains(stderr+top, "starting") {
+		t.Fatalf("exit = %d, started = %v; want %d and no session:\n%s%s", code, stub.started, ExitBlocked, top, stderr)
+	}
+}
+
+// A profile left by a session that never carried back, holding no login to
+// carry back, says nothing about the grant that session rotated to: the stored
+// login may be the one it spent, so the hold stays and no refresh spends it.
+func TestAProfileWithNoLoginToCarryBackKeepsItsLeftHold(t *testing.T) {
+	isolate(t)
+	suppressAutoStart(t)
+	stale := loginExpiring("RT-u-1", time.Now().Add(-time.Hour))
+	seedAccountLogin(t, "u-1", "a@example.com", stale)
+	if err := store.WithGrantLock(context.Background(), "u-1", func(ctx context.Context) error {
+		h, err := store.HoldSessionGrant(ctx, "u-1", profileHome, stale)
+		if err != nil {
+			return err
+		}
+		if err := h.SetHome(ctx, profilePathFor("u-1")); err != nil {
+			return err
+		}
+		return h.Abandon()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	calls := stubTokenEndpoint(t, refusedTokenEndpoint)
+	stub := stubClaude(t, ExitOK)
+	code, _, stderr, top := runRoot(t, "run", "--full-profile", "a@example.com")
+	if code != ExitBlocked || stub.started || calls.Load() != 0 {
+		t.Fatalf("exit = %d, started = %v, refreshes = %d; want %d, no session and nothing spent:\n%s%s",
+			code, stub.started, calls.Load(), ExitBlocked, top, stderr)
+	}
+	if !sessionHolds(t, "u-1") {
+		t.Fatal("the left hold was given up with no login carried back")
 	}
 }
