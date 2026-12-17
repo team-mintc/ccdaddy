@@ -25,10 +25,6 @@ final class WebPanel: NSViewController, WKNavigationDelegate {
     /// A reopen that comes within this long of the previous one counts as
     /// the previous one failing.
     private static let reopenSettle: TimeInterval = 120
-    /// The screen to load once about:blank has, and that about:blank load:
-    /// see show(url:).
-    private var pendingURL: URL?
-    private var blankNavigation: WKNavigation?
     /// An attempt that was skipped or given up because nobody could see the
     /// panel. The panel owes a reload the next time its window shows; a
     /// popover that opens reloads anyway, but a window that comes back from
@@ -165,37 +161,16 @@ final class WebPanel: NSViewController, WKNavigationDelegate {
                 guard !Task.isCancelled else { return }
                 origin = (url.scheme ?? "", url.host ?? "", url.port ?? 80)
                 show(nil)
-                show(url: url)
+                // A fresh URL from the same daemon differs from the page on
+                // screen only in its fragment, which WebKit loads as a jump
+                // within the page; the page reloads itself on the new token
+                // (internal/webui/static/app.js), so this needs no detour.
+                web.load(URLRequest(url: url))
             } catch {
                 guard !Task.isCancelled else { return }
                 show(String(describing: error))
                 retry()
             }
-        }
-    }
-
-    /// Loads url as a new document. A fresh URL from the same daemon differs
-    /// from the page on screen only in its fragment (the page drops the
-    /// token from its address once it has used it), and WebKit treats such
-    /// a load as a jump within the page, which would not start it again. So
-    /// that case goes through about:blank first. While that detour is under
-    /// way the committed document is still the old screen (web.url already
-    /// names about:blank), so a second URL only replaces the one waiting.
-    private func show(url: URL) {
-        if blankNavigation != nil {
-            pendingURL = url
-            return
-        }
-        var current = web.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
-        var next = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        current?.fragment = nil
-        next?.fragment = nil
-        if current != nil, current == next {
-            pendingURL = url
-            blankNavigation = web.load(URLRequest(url: URL(string: "about:blank")!))
-        } else {
-            pendingURL = nil
-            web.load(URLRequest(url: url))
         }
     }
 
@@ -229,21 +204,17 @@ final class WebPanel: NSViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        failed(navigation, error)
+        failed(error)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        failed(navigation, error)
+        failed(error)
     }
 
     /// A load that failed is retried like a failed app-url run. A load that
     /// was cancelled was overtaken by a newer one, which is still under way:
     /// saying it failed would hide the screen that newer load brings.
-    private func failed(_ navigation: WKNavigation!, _ error: Error) {
-        if navigation === blankNavigation {
-            blankNavigation = nil
-            pendingURL = nil
-        }
+    private func failed(_ error: Error) {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
         show("The ccdad screen did not load: \(error.localizedDescription)")
@@ -251,14 +222,6 @@ final class WebPanel: NSViewController, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        if navigation === blankNavigation {
-            blankNavigation = nil
-            if let url = pendingURL {
-                pendingURL = nil
-                webView.load(URLRequest(url: url))
-            }
-            return
-        }
         // The page draws from /v1/view after it loads; give it a moment.
         if snapshotURL != nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.writeSnapshot() }

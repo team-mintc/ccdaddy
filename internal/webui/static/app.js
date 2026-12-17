@@ -101,12 +101,26 @@
   // (see internal/localapi/session.go).
   let session = '';
 
+  // TOKEN finds the token in the address's fragment.
+  const TOKEN = /(?:^#|&)t=([0-9a-f]{16,128})(?:&|$)/;
+
+  // A shell reopens this page by loading a fresh URL. From the same daemon
+  // that URL differs from the address only in its fragment, since exchange
+  // removed the token, and a web view takes such a load as a jump within this
+  // document: nothing loads, and a shell waiting for the fresh page to load
+  // waits for good. So a new token reloads the page, at the address as it now
+  // stands (token included), and the shell sees that load start and end. This
+  // is the one place that handles it, for every shell.
+  window.addEventListener('hashchange', function () {
+    if (TOKEN.test(location.hash)) location.reload();
+  });
+
   function auth() {
     return { Authorization: 'Session ' + session };
   }
 
   async function exchange() {
-    const m = /(?:^#|&)t=([0-9a-f]{16,128})(?:&|$)/.exec(location.hash);
+    const m = TOKEN.exec(location.hash);
     history.replaceState(null, '', location.pathname + location.search);
     if (!m) {
       needsReopen();

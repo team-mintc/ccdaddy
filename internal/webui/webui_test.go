@@ -183,6 +183,24 @@ func TestTheScriptSignalsReopenWithTheContractTitle(t *testing.T) {
 	}
 }
 
+// TestTheScriptReloadsOnAFreshToken: a shell reopening the page on the same
+// daemon hands it a URL that differs only in its fragment, which a web view
+// loads as a jump within the page; the script reloads on the new token, and
+// reads it with the same pattern exchange does. Every shell relies on this
+// (none carries a detour of its own); scripts/smoke-desktop-linux.sh's
+// fragment case is the behaviour, this pins where it lives.
+func TestTheScriptReloadsOnAFreshToken(t *testing.T) {
+	js := read(t, "app.js")
+	for _, want := range []string{
+		"window.addEventListener('hashchange', function () {\n    if (TOKEN.test(location.hash)) location.reload();",
+		"const m = TOKEN.exec(location.hash);",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js lacks %q", want)
+		}
+	}
+}
+
 // TestTheMiniLayoutDrivesAShellWithoutATitleBar: the Linux mini window moves
 // and closes only when the page asks, through the handler and the two messages
 // it understands; the controls exist only where that handler does.

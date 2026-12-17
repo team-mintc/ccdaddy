@@ -2,22 +2,33 @@
 #
 # Open ccdad-desktop against a stub page under a virtual X server and check
 # that the page finished loading, for both the main and the mini window, and
-# that a page asking to be reopened is replaced by a fresh one.
+# that a page asking to be reopened is replaced by a fresh one: on a daemon
+# that moved, and on the same daemon, whose fresh URL differs from the page's
+# address only in its fragment.
 #
 # Usage:
 #   scripts/smoke-desktop-linux.sh <ccdad-desktop binary or .tar.gz>
 #
 # Requires xvfb-run (package xvfb) and python3 besides the GTK and WebKitGTK
-# runtime libraries. No ccdad daemon is involved: a stub `ccdad` placed next to
-# the binary answers `app-url` with the stub server's address, which is the
-# same path a real install takes, the sibling lookup included.
+# runtime libraries, and it runs from a checkout: the fragment case serves the
+# web UI's own script (internal/webui/static/app.js), since what it checks is
+# that script reloading itself. No ccdad daemon is involved: a stub `ccdad`
+# placed next to the binary answers `app-url` with the stub server's address,
+# which is the same path a real install takes, the sibling lookup included.
 #
 # EXIT CODES: 0 every case loaded the page it should; 1 one did not; 2 usage.
 
 set -euo pipefail
 
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+app_js=$script_dir/../internal/webui/static/app.js
+
 if [ $# -ne 1 ] || [ ! -f "$1" ]; then
 	echo "usage: scripts/smoke-desktop-linux.sh <ccdad-desktop binary or .tar.gz>" >&2
+	exit 2
+fi
+if [ ! -f "$app_js" ]; then
+	echo "smoke-desktop-linux: $app_js is missing; run this from a checkout" >&2
 	exit 2
 fi
 
@@ -49,10 +60,55 @@ esac
 # for with gen=1 is one whose session is over: its title is the reopen signal
 # (internal/webui's ReopenTitle), and only the window loading the gen=2 URL a
 # second `ccdad app-url` hands out reaches the title the reopen case expects.
+#
+# A page asked for with gen=frag runs the web UI's own script, and the stub
+# answers its session exchange as the daemon would: the old token is refused
+# (its session is over, so the script asks to be reopened), the new one is
+# taken. The server never sees the fragment, so the page's title is decided in
+# the page from the token it was opened with: noted before the script takes it
+# from the address, and set after the script has run (smoke.js, deferred after
+# it), as the real page asks to be reopened only once its script is running.
+# A fresh URL that differs only in its fragment loads nothing by itself; the
+# page reaches the reopened title only if the script reloads itself on the new
+# token.
+old_token=0123456789abcdef
+new_token=fedcba9876543210
 python3 -u -c '
-import http.server, socketserver
+import http.server, socketserver, sys
+app_js = open(sys.argv[1], "rb").read()
+new_token = sys.argv[2]
 class Stub(http.server.BaseHTTPRequestHandler):
+    def send(self, status, ctype, body):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def do_POST(self):
+        if self.path == "/v1/session" and self.headers.get("Authorization") == "Bearer " + new_token:
+            self.send(200, "application/json", b"{\"session\":\"smoke\"}")
+        else:
+            self.send(401, "text/plain", b"")
     def do_GET(self):
+        if self.path.startswith("/app/app.js"):
+            self.send(200, "text/javascript", app_js)
+            return
+        if self.path.startswith("/v1/"):
+            self.send(404, "text/plain", b"")
+            return
+        if self.path.startswith("/app/smoke.js"):
+            body = ("document.title = smokeHash.indexOf(\"t=%s\") >= 0 ?"
+                    " \"ccdad smoke page reopened\" : \"ccdad: reopen\";" % new_token).encode()
+            self.send(200, "text/javascript", body)
+            return
+        if "gen=frag" in self.path:
+            body = ("<!doctype html><html><head><meta charset=utf-8>"
+                    "<script>var smokeHash = location.hash;</script>"
+                    "<script src=\"app.js\" defer></script>"
+                    "<script src=\"smoke.js\" defer></script></head>"
+                    "<body><main id=\"app\"></main></body></html>").encode()
+            self.send(200, "text/html; charset=utf-8", body)
+            return
         mode = "mini" if "mode=mini" in self.path else "main"
         title = "ccdad smoke page %s" % mode
         if "gen=1" in self.path:
@@ -61,17 +117,20 @@ class Stub(http.server.BaseHTTPRequestHandler):
             title = "ccdad smoke page reopened"
         body = ("<!doctype html><html><head><meta charset=utf-8>"
                 "<title>%s</title></head><body>smoke</body></html>" % title).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        self.send(200, "text/html; charset=utf-8", body)
     def log_message(self, *a): pass
+# A window that closed while the page was still talking to the stub leaves a
+# broken pipe; that is the run ending, not news.
+# Anything else the stub trips on is still reported.
+class Server(socketserver.TCPServer):
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
+            super().handle_error(request, client_address)
 # Port 0: the kernel picks a free one, and the server says which.
-with socketserver.TCPServer(("127.0.0.1", 0), Stub) as s:
+with Server(("127.0.0.1", 0), Stub) as s:
     print(s.server_address[1], flush=True)
     s.serve_forever()
-' >"$work/port" &
+' "$app_js" "$new_token" >"$work/port" &
 server_pid=$!
 for _ in $(seq 50); do
 	[ -s "$work/port" ] && break
@@ -90,7 +149,9 @@ dead=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0));
 # URL it prints leads to a page asking to be reopened, the second to a daemon
 # that went away again before the window loaded it, and every later one to a
 # fresh page on the "new" daemon. So the window must retry a fresh URL that
-# failed to load, not only one that failed to fetch.
+# failed to load, not only one that failed to fetch. With $work/fragment
+# present it is a daemon that kept running while the page's session ended:
+# every URL names the same page, and only the first carries the old token.
 cat >"$work/bin/ccdad" <<SH
 #!/bin/sh
 [ "\$1" = app-url ] || exit 64
@@ -102,6 +163,13 @@ if [ -f "$work/reopen" ]; then
 	1) echo "http://127.0.0.1:$dead/app/?gen=2#t=gone" ;;
 	*) echo "http://127.0.0.1:$port/app/?gen=2#t=new" ;;
 	esac
+elif [ -f "$work/fragment" ]; then
+	n=\$(cat "$work/fragment")
+	echo \$((n + 1)) >"$work/fragment"
+	case \$n in
+	0) echo "http://127.0.0.1:$port/app/?gen=frag#t=$old_token" ;;
+	*) echo "http://127.0.0.1:$port/app/?gen=frag#t=$new_token" ;;
+	esac
 elif [ "\$2" = --mini ]; then
 	echo "http://127.0.0.1:$port/app/?mode=mini#t=smoke"
 else
@@ -111,13 +179,18 @@ SH
 chmod +x "$work/bin/ccdad"
 
 failed=0
-for mode in main mini reopen; do
+for mode in main mini reopen fragment; do
 	flags=--smoke
 	want="ccdad smoke page $mode"
 	case $mode in
 	mini) flags="--smoke --mini" ;;
 	reopen)
 		echo 0 >"$work/reopen"
+		want="ccdad smoke page reopened"
+		;;
+	fragment)
+		rm -f -- "$work/reopen"
+		echo 0 >"$work/fragment"
 		want="ccdad smoke page reopened"
 		;;
 	esac

@@ -35,6 +35,15 @@ must reference accounts by `uuid` or `alias`.
   retried only one backoff step later, and a `--smoke` run failed on it. The
   window now counts only a load that started after the hand-over, on Linux
   and on Windows.
+- **A desktop window whose session ended on a running daemon now reopens.**
+  The fresh URL from the same daemon differs from the page's address only in
+  its `#t=` token, and a web view takes such a load as a jump within the page:
+  nothing loaded, and the Linux window stayed on "This window needs to be
+  reopened" (measured; WebView2 documents the same for Windows). The page now
+  reloads itself when a new token arrives, one fix for every shell, and
+  Ccdad.app drops the `about:blank` detour it carried for the same case. The
+  Linux desktop smoke checks it (`TestTheScriptReloadsOnAFreshToken` pins
+  where it lives).
 - **`ccdad doctor` names Claude Code's version again under the app-bundle
   layout.** From 2.1.347 the macOS installer puts the binary in
   `claude/versions/bundles/<version>@<hash>/claude.app/Contents/MacOS/` and
