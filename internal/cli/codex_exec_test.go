@@ -46,6 +46,25 @@ func TestTheConfiguredCodexBinaryWinsOverThePathWalk(t *testing.T) {
 	}
 }
 
+// The setting that is the way OUT of a launch loop must not be a way in: a
+// shim named as codex.binary re-enters `ccdad codex exec` on every turn.
+func TestAConfiguredCodexBinaryThatIsAShimIsAUsageError(t *testing.T) {
+	isolate(t)
+	shim := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(shim, []byte(codexShimBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeConfig(t, "[codex]\nbinary = "+quoteTOML(shim)+"\n")
+
+	got, err := codexBinary()
+	if err == nil {
+		t.Fatalf("codexBinary = %q, want a refusal: the configured codex is a ccdad shim", got)
+	}
+	if !IsUsageError(err) || !strings.Contains(err.Error(), "codex.binary") {
+		t.Errorf("codexBinary = %v, want a usage error naming codex.binary", err)
+	}
+}
+
 // A configured path that is not there is a usage error and not a silent
 // fallback to PATH: the user said which codex to run, and running a different
 // one would bill a session through a binary they did not choose.

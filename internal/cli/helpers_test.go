@@ -70,6 +70,9 @@ func isolate(t *testing.T) string {
 	// The desktop override, cleared for the same reason: a developer who set
 	// CCDAD_DESKTOP in their shell would otherwise decide the doctor row.
 	t.Setenv("CCDAD_DESKTOP", "")
+	// A developer running the suite from inside a codex session inherits a
+	// launch depth, and at the limit every launch test would read a refusal.
+	t.Setenv(codexDepthEnv, "")
 
 	// The home directory is sandboxed HERE rather than in the tests that need
 	// it, and that placement is the whole protection. `ccdad setup-path` writes

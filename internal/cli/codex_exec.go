@@ -171,6 +171,13 @@ func codexBinary() (string, error) {
 			"`ccdad config unset codex.binary` to use the first codex on PATH",
 			config.FileName, cfg.Codex.Binary, err)
 	}
+	// The setting is the escape hatch out of a launch loop, so it must not be
+	// a way into one: a shim named here re-enters this launcher on every turn.
+	if isCcdadLauncher(cfg.Codex.Binary) {
+		return "", UsageError("codex.binary in %s names %s, which hands the launch back to "+
+			"`%s` rather than being codex. Name the real codex binary instead",
+			config.FileName, cfg.Codex.Binary, shimLaunchCommand)
+	}
 	return cfg.Codex.Binary, nil
 }
 
