@@ -16,6 +16,11 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+## [0.33.1] — 2026-12-18
+
+Stops a `codex` launch loop that filled a machine with ccdad processes when a
+shell's `HOME` pointed somewhere other than the store whose shim is on `PATH`.
+
 ### Fixed
 
 - `codex` no longer loops through ccdad when the shell's `HOME` or
@@ -4895,7 +4900,8 @@ one, pin it — see the README's *Installing a specific version*.
   enforced `sha256sums.txt`, a keyless build-provenance attestation, and both
   installers.
 
-[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/team-mintc/ccdaddy/compare/v0.33.1...HEAD
+[0.33.1]: https://github.com/team-mintc/ccdaddy/compare/v0.33.0...v0.33.1
 [0.33.0]: https://github.com/team-mintc/ccdaddy/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/team-mintc/ccdaddy/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/team-mintc/ccdaddy/compare/v0.30.1...v0.31.0
