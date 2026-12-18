@@ -48,8 +48,14 @@ type seenRequest struct {
 // It SKIPS when codex is not installed, which is every CI machine. A skip that
 // says so cannot be mistaken for a pass, which is what a stubbed "integration"
 // test would be.
+//
+// The codex is found the way the launcher finds it, past any ccdad shim. A
+// plain LookPath answers with the developer's installed shim, which runs the
+// INSTALLED ccdad under this test's isolated HOME -- the launch loop
+// isCcdadLauncher exists for, and on a machine with an older ccdad installed
+// it fills the process table until fork fails.
 func TestARealCodexReachesTheUpstreamThroughTheProxy(t *testing.T) {
-	codexPath, err := exec.LookPath(codexProgramName)
+	codexPath, err := realCodexPath("")
 	if err != nil {
 		t.Skip("codex is not installed; this test drives the real binary")
 	}

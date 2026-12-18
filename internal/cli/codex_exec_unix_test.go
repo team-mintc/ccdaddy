@@ -105,3 +105,44 @@ func TestRealCodexPathSaysWhatToDoWhenThereIsNoCodex(t *testing.T) {
 		t.Errorf("the error does not name the way out: %v", err)
 	}
 }
+
+// The loop that happened (2026-12-18): a harness pointed HOME at a temp
+// directory, so this process's shim directory was <tmp>/.ccdad/bin -- while
+// PATH still led with the user's own ~/.ccdad/bin. Skipping by directory let
+// the walk answer with that shim, which runs `ccdad codex exec` under the same
+// environment, which walked to the same shim: about 7,000 processes.
+//
+// The shim here is written with the real body, in a directory that is NOT the
+// one handed to the walk, which is exactly that machine.
+func TestRealCodexPathSkipsAShimFromAnotherStore(t *testing.T) {
+	isolate(t)
+	dirs := pathWith(t, "codex", false, true)
+	foreign := filepath.Join(dirs[0], "codex")
+	if err := os.WriteFile(foreign, []byte(codexShimBody), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := realCodexPath(filepath.Join(t.TempDir(), "this-store", shimDirName))
+	if err != nil {
+		t.Fatalf("realCodexPath = %v, want the codex in the second directory", err)
+	}
+	if want := filepath.Join(dirs[1], "codex"); got != want {
+		t.Errorf("realCodexPath = %q, want %q: the first codex on PATH is a ccdad shim from another "+
+			"store, and running it re-enters `ccdad codex exec` -- an unbounded process loop", got, want)
+	}
+}
+
+// A large file is a real codex however its bytes happen to read, and the
+// probe stops before reading one whole: the check is for a two-line script.
+func TestRealCodexPathKeepsALargeCodexThatMentionsTheShim(t *testing.T) {
+	isolate(t)
+	dirs := pathWith(t, "codex", false)
+	big := filepath.Join(dirs[0], "codex")
+	body := "#!/bin/sh\n# " + shimLaunchCommand + "\n" + strings.Repeat("#\n", launcherProbeLimit)
+	if err := os.WriteFile(big, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := realCodexPath(filepath.Join(t.TempDir(), "shim"))
+	if err != nil || got != big {
+		t.Errorf("realCodexPath = %q, %v; want %q: a file past the probe limit is not a shim", got, err, big)
+	}
+}

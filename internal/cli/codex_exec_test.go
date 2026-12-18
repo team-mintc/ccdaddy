@@ -768,3 +768,50 @@ func TestTheCodexExecPathIsAllowedInAScopedSession(t *testing.T) {
 		t.Error("`ccdad codex exec` has no scoped-session verdict")
 	}
 }
+
+// The bound behind isCcdadLauncher: a loop nobody anticipated must stop at a
+// fixed depth instead of filling the machine. At the limit the launch is
+// refused before codex is resolved, before a daemon is started, and before a
+// child is spawned -- a loop that started a daemon per turn is the one that
+// left eight of them behind.
+func TestACodexLaunchAtTheDepthLimitSpawnsNothing(t *testing.T) {
+	isolate(t)
+	t.Setenv(codexDepthEnv, strconv.Itoa(maxCodexLaunchDepth))
+	saved := resolveCodex
+	t.Cleanup(func() { resolveCodex = saved })
+	resolved := false
+	resolveCodex = func(string) (string, error) { resolved = true; return "/nonexistent/codex", nil }
+	savedChild := startChild
+	t.Cleanup(func() { startChild = savedChild })
+	spawned := false
+	startChild = func(launchSpec) (ExitCode, error) { spawned = true; return ExitOK, nil }
+
+	code, _, stderr, top := runRoot(t, "codex", "exec", "--", "exec", "hi")
+	errOut := stderr + top
+	if code == ExitOK {
+		t.Fatalf("a launch at depth %d exited 0, want a refusal", maxCodexLaunchDepth)
+	}
+	if resolved || spawned {
+		t.Errorf("at the depth limit the launch still resolved=%v spawned=%v", resolved, spawned)
+	}
+	if !strings.Contains(errOut, codexDepthEnv) {
+		t.Errorf("the refusal does not name %s:\n%s", codexDepthEnv, errOut)
+	}
+}
+
+// Every child carries the count one higher than its launcher's, or the bound
+// above never trips: each turn of a loop would read the same depth.
+func TestACodexLaunchHandsItsChildTheNextDepth(t *testing.T) {
+	isolate(t)
+	t.Setenv(codexDepthEnv, "2")
+	stub, _ := routedWorld(t, ExitOK, nil)
+	if code, _, errOut, _ := runRoot(t, "codex", "exec", "--", "exec", "hi"); code != ExitOK {
+		t.Fatalf("codex exec = %d\n%s", code, errOut)
+	}
+	if !stub.started {
+		t.Fatal("codex was not started")
+	}
+	if got := envValueOf(stub.spec.Env, codexDepthEnv); got != "3" {
+		t.Errorf("the child's %s = %q, want 3", codexDepthEnv, got)
+	}
+}

@@ -16,6 +16,19 @@ must reference accounts by `uuid` or `alias`.
 
 ## [Unreleased]
 
+### Fixed
+
+- `codex` no longer loops through ccdad when the shell's `HOME` or
+  `CCDAD_HOME` is not the store whose shim is on `PATH` -- a test harness with
+  a temporary `HOME` is the case that happened. The launcher skipped only its
+  own store's shim directory, so it took the other store's shim for the real
+  codex, and each turn re-entered `ccdad codex exec` and started a daemon:
+  thousands of processes in minutes. Any script that hands the launch back to
+  `ccdad codex exec` is now skipped wherever it lives
+  (`TestRealCodexPathSkipsAShimFromAnotherStore`), and a launch nested
+  `CCDAD_CODEX_DEPTH` 4 deep is refused before it starts a daemon or a child
+  (`TestACodexLaunchAtTheDepthLimitSpawnsNothing`).
+
 ## [0.33.0] — 2026-12-18
 
 Closes the gaps left around the live-login fix in 0.32.0, now that the server

@@ -278,7 +278,12 @@ func shimRecord() (codexShimRecord, bool) {
 //	            ever started.
 //	"$@"        quoted, so a prompt with a space in it stays one argument.
 //	            Unquoted, `codex exec "fix the tests"` becomes three.
-const codexShimBody = "#!/bin/sh\nexec ccdad codex exec -- \"$@\"\n"
+const codexShimBody = "#!/bin/sh\nexec " + shimLaunchCommand + " -- \"$@\"\n"
+
+// shimLaunchCommand is the command the shim hands every launch to. It is a
+// constant of its own because isCcdadLauncher recognises a shim from ANY store
+// by it, and a second spelling there would drift from the body written here.
+const shimLaunchCommand = "ccdad codex exec"
 
 func newCodexShimCmd() *cobra.Command {
 	cmd := &cobra.Command{

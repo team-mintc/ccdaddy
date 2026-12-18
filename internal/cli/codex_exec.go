@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -68,9 +69,77 @@ func realCodexPath(shimDir string) (string, error) {
 		if err != nil {
 			continue
 		}
+		if isCcdadLauncher(path) {
+			continue
+		}
 		return path, nil
 	}
 	return "", errNoCodex
+}
+
+// launcherProbeLimit bounds how much of a PATH candidate isCcdadLauncher
+// reads. The shim is two lines; a real codex is a multi-megabyte binary or a
+// node launcher, and neither needs reading past this to be told apart.
+const launcherProbeLimit = 4096
+
+// isCcdadLauncher reports whether path is a script that hands the launch back
+// to `ccdad codex exec` -- a ccdad shim from ANY store, not only this one's.
+//
+// The shim-directory skip above cannot see one from another store, and that
+// is not hypothetical: a test harness that points HOME at a temp directory
+// moves CCDAD_HOME with it, so shimDir() names <tmp>/.ccdad/bin while PATH
+// still leads with ~/.ccdad/bin. The walk then answers with the user's shim,
+// which runs `ccdad codex exec` under the same environment, which walks to
+// the same shim -- measured 2026-12-18 as about 7,000 ccdad processes in a few
+// minutes, one daemon per temp home. Asking what the file SAYS, rather than
+// where it lives, is the one test that holds whichever store wrote it.
+//
+// A file that cannot be read is not a launcher: refusing to run a codex
+// because its bytes were unreadable would turn a permissions quirk into "no
+// codex", and maxCodexLaunchDepth still bounds anything this misses.
+func isCcdadLauncher(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head, _ := io.ReadAll(io.LimitReader(f, launcherProbeLimit+1))
+	if len(head) > launcherProbeLimit {
+		return false
+	}
+	return strings.Contains(string(head), shimLaunchCommand)
+}
+
+// codexDepthEnv counts the `ccdad codex exec` launches above this one, and
+// maxCodexLaunchDepth is where counting stops.
+//
+// This is the bound, not the fix: isCcdadLauncher is the fix for the loop
+// that has happened. The bound is for the loops nobody has thought of -- a
+// user's own wrapper that runs `codex` by name, a version manager that
+// re-enters PATH -- each of which would otherwise fill the machine with one
+// process per turn. Codex legitimately nests (an agent asked to run codex),
+// but not this deep; past the limit the launch is refused before a daemon is
+// started or a child is spawned.
+const (
+	codexDepthEnv       = "CCDAD_CODEX_DEPTH"
+	maxCodexLaunchDepth = 4
+)
+
+// codexLaunchDepth is how many launches are above this process.
+func codexLaunchDepth() int {
+	n, err := strconv.Atoi(os.Getenv(codexDepthEnv))
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
+// errCodexLaunchLoop is the refusal at the depth limit.
+func errCodexLaunchLoop(depth int) error {
+	return fmt.Errorf("ccdad refused to launch codex: %d `ccdad codex exec` launches are already "+
+		"running above this one (%s), which is a launch loop rather than nesting. The codex on "+
+		"PATH probably hands back to ccdad; name the real one with "+
+		"`ccdad config set codex.binary <path>`", depth, codexDepthEnv)
 }
 
 // resolveCodex is the walk behind a seam, so a test can describe a machine
@@ -398,6 +467,11 @@ type codexLaunchOptions struct {
 //  7. spawn codex with the overrides, the secret and the proxy exemption.
 //  8. release the lock and delete the record when the child ends.
 func runCodexLaunch(cmd *cobra.Command, opts codexLaunchOptions) error {
+	// 0. Before anything that spawns: a loop must not start a daemon per turn.
+	if depth := codexLaunchDepth(); depth >= maxCodexLaunchDepth {
+		return errCodexLaunchLoop(depth)
+	}
+
 	// 1.
 	path, err := codexBinary()
 	if err != nil {
@@ -504,6 +578,7 @@ func runCodexLaunch(cmd *cobra.Command, opts codexLaunchOptions) error {
 // a shim ccdad cannot read still goes through it, exactly as it did before, and
 // there an argument cmd.exe would eat is refused rather than mangled.
 func startCodex(cmd *cobra.Command, path string, args, env []string) error {
+	env = setEnv(env, codexDepthEnv, strconv.Itoa(codexLaunchDepth()+1))
 	if cmdShimTarget(path) {
 		past, perr := launchPastShim(path)
 		bad := unsafeForCmdShim(args)
